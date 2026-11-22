@@ -1,7 +1,13 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { memo, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import {
+  SLAB_COUNT,
+  smoothstep,
+  createPoseBuffer,
+  evaluateSlabPoseInto,
+  detectPerformanceTier
+} from '../utils/kineticMotion';
 
-const SLAB_COUNT = 9;
 const ATLAS_COLS = 3;
 const ATLAS_ROWS = 2;
 
@@ -9,13 +15,6 @@ const ATLAS_ROWS = 2;
 // 0: Official NIA Logo Crest, 1: Stepped Valuation Graph, 2: Sri Lanka 60-Branch Network,
 // 3: Dual-Control Security Shield, 4: 6 Diversified Sectors Matrix, 5: Holdings Bar Graph & Seal
 const SLAB_TILE_ASSIGNMENT = [0, 1, 2, 3, 4, 0, 1, 5, 2];
-
-const smoothstep = (edge0, edge1, x) => {
-  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
-  return t * t * (3 - 2 * t);
-};
-
-const lerp = (a, b, t) => a + (b - a) * t;
 
 /**
  * Generates an HDR-like procedural studio softbox environment map so metallic
@@ -643,9 +642,9 @@ function drawAtlasTile(ctxs, tileIndex, tileW, tileH, niaLogoImg = null) {
  * Builds ONE single 3x2 PBR texture atlas containing all 6 bespoke NIA slab designs
  * (Color + Packed ORM [G=Roughness, B=Metalness] + Emissive) for minimal VRAM & 0 material switches.
  */
-function createNIAObsidianAtlas(isMobile) {
-  const tileW = isMobile ? 384 : 512;
-  const tileH = isMobile ? 768 : 1024;
+function createNIAObsidianAtlas(perfConfig) {
+  const tileW = perfConfig.tileW;
+  const tileH = perfConfig.tileH;
   const atlasW = tileW * ATLAS_COLS;
   const atlasH = tileH * ATLAS_ROWS;
 
@@ -672,7 +671,7 @@ function createNIAObsidianAtlas(isMobile) {
     const tex = new THREE.CanvasTexture(canvas);
     tex.wrapS = THREE.ClampToEdgeWrapping;
     tex.wrapT = THREE.ClampToEdgeWrapping;
-    tex.anisotropy = isMobile ? 2 : 4;
+    tex.anisotropy = perfConfig.anisotropy;
     if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
     tex.needsUpdate = true;
     return tex;
@@ -723,10 +722,11 @@ function createRadialGlowTexture(stops) {
  * so the outer obsidian background has refined, naturally blinking champagne-gold &
  * starlight-white stars with zero blank black voids and zero visual clutter.
  */
-function createBlinkingStarfield(isMobile) {
-  const cols = isMobile ? 10 : 15;
-  const rows = isMobile ? 9 : 10;
-  const count = cols * rows; // 90 mobile / 150 desktop: airy, luxury balance
+function createBlinkingStarfield(perfConfig) {
+  const cols = perfConfig.starCols;
+  const rows = perfConfig.starRows;
+  const isMobile = perfConfig.isMobile;
+  const count = cols * rows;
 
   const positions = new Float32Array(count * 3);
   const sizes = new Float32Array(count);
@@ -786,7 +786,7 @@ function createBlinkingStarfield(isMobile) {
 
   const uniforms = {
     uTime: { value: 0 },
-    uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2) }
+    uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, perfConfig.maxDpr) }
   };
 
   const material = new THREE.ShaderMaterial({
@@ -919,119 +919,18 @@ function createTileCoreGeometry(baseCoreGeo, innerW, innerH, tileIndex) {
 }
 
 /**
- * Computes exact sculptural poses for slab `i` across the 5 scroll formations.
- */
-function evaluateSlabPose(index, progress, isMobile) {
-  const frac = index / SLAB_COUNT;
-  const angle = frac * Math.PI * 2;
-  const centeredIdx = index - (SLAB_COUNT - 1) / 2;
-
-  // --- Formation 0 (p = 0.00): Iconic Helical Kinetic Vortex Ring ---
-  const f0Angle = angle - 0.18;
-  const f0Rx = isMobile ? 2.05 : 2.52;
-  const f0Ry = isMobile ? 1.48 : 1.56;
-  const f0 = {
-    x: Math.cos(f0Angle) * f0Rx,
-    y: Math.sin(f0Angle) * f0Ry,
-    z: Math.sin(f0Angle * 1.0 - 0.85) * 0.88 + (Math.cos(f0Angle) > 0 ? 0.32 : -0.22),
-    rx: Math.sin(f0Angle) * 0.72 + 0.20,
-    ry: -Math.cos(f0Angle) * 0.68 - 0.20,
-    rz: f0Angle + Math.PI * 0.28,
-    s: 0.95
-  };
-
-  // --- Formation 1 (p = 0.28): Kinetic Aperture Bloom (Pure 3D Motion Showcase 1) ---
-  const f1Angle = angle + Math.PI * 0.56;
-  const f1Rx = isMobile ? 2.38 : 3.02;
-  const f1Ry = isMobile ? 1.78 : 2.04;
-  const f1 = {
-    x: Math.cos(f1Angle) * f1Rx,
-    y: Math.sin(f1Angle) * f1Ry,
-    z: Math.cos(f1Angle * 2.0) * 0.85 + 0.38,
-    rx: Math.sin(f1Angle) * 0.52 - 0.14,
-    ry: Math.cos(f1Angle) * 0.62 + 0.22,
-    rz: f1Angle + Math.PI * 0.52,
-    s: 1.0
-  };
-
-  // --- Formation 2 (p = 0.50): Sweeping Orbital Horizon Gallery (Stage 2 Backdrop) ---
-  const arcAngle = centeredIdx * 0.24;
-  const f2Radius = isMobile ? 4.4 : 5.4;
-  const f2 = {
-    x: Math.sin(arcAngle) * f2Radius,
-    y: (isMobile ? -1.42 : -1.52) + Math.cos(arcAngle) * 0.45 - Math.abs(centeredIdx) * 0.08,
-    z: -1.3 + (1 - Math.cos(arcAngle)) * 2.1,
-    rx: -0.68 + Math.abs(centeredIdx) * 0.03,
-    ry: -arcAngle * 0.82,
-    rz: -arcAngle * 0.26,
-    s: 0.96
-  };
-
-  // --- Formation 3 (p = 0.70): Ascending Kinetic Helical Crown (Pure 3D Motion Showcase 2) ---
-  const f3Angle = angle + Math.PI * 1.18;
-  const f3R = isMobile ? 2.15 : 2.68;
-  const f3 = {
-    x: Math.cos(f3Angle) * f3R,
-    y: centeredIdx * (isMobile ? 0.24 : 0.28),
-    z: Math.sin(f3Angle) * f3R * 0.75 + 0.32,
-    rx: 0.18 + Math.sin(f3Angle) * 0.32,
-    ry: -f3Angle + Math.PI * 0.5,
-    rz: 0.25 + Math.cos(f3Angle) * 0.22,
-    s: 1.04
-  };
-
-  // --- Formation 4 (p = 0.87): Wide Symmetric Radial Halo (Stage 3 Sectors Backdrop) ---
-  const f4Angle = angle + Math.PI * 1.62;
-  const f4Rx = isMobile ? 2.75 : 3.78;
-  const f4Ry = isMobile ? 2.15 : 2.52;
-  const f4 = {
-    x: Math.cos(f4Angle) * f4Rx,
-    y: Math.sin(f4Angle) * f4Ry,
-    z: -0.95 + Math.sin(f4Angle * 3) * 0.42,
-    rx: Math.sin(f4Angle) * 0.34,
-    ry: -Math.cos(f4Angle) * 0.46,
-    rz: f4Angle + Math.PI * 0.5,
-    s: 0.93
-  };
-
-  const blendPose = (a, b, t) => ({
-    x: lerp(a.x, b.x, t),
-    y: lerp(a.y, b.y, t),
-    z: lerp(a.z, b.z, t),
-    rx: lerp(a.rx, b.rx, t),
-    ry: lerp(a.ry, b.ry, t),
-    rz: lerp(a.rz, b.rz, t),
-    s: lerp(a.s, b.s, t)
-  });
-
-  if (progress <= 0.28) return blendPose(f0, f1, smoothstep(0.0, 0.28, progress));
-  if (progress <= 0.50) return blendPose(f1, f2, smoothstep(0.28, 0.50, progress));
-  if (progress <= 0.70) return blendPose(f2, f3, smoothstep(0.50, 0.70, progress));
-  if (progress <= 0.87) return blendPose(f3, f4, smoothstep(0.70, 0.87, progress));
-
-  const exitT = smoothstep(0.87, 1.0, progress);
-  return {
-    x: f4.x * (1 + exitT * 0.14),
-    y: f4.y + exitT * 1.1,
-    z: f4.z - exitT * 1.6,
-    rx: f4.rx - exitT * 0.22,
-    ry: f4.ry + exitT * 0.25,
-    rz: f4.rz + exitT * 0.18,
-    s: f4.s * (1 - exitT * 0.12)
-  };
-}
-
-/**
  * Real-time Hardware-Accelerated 3D Kinetic Obsidian & 24k Gold Sculpture Canvas
  * featuring bespoke etched NIA Logo, Stepped Valuation Graph, 60-Branch Sri Lanka Network,
  * Dual-Control Security Shield, 6 Sectors Matrix, and Holdings Ledger on the moving 3D slabs.
  *
  * Performance Engineered:
+ * - Adaptive GPU/CPU tiering (low / medium / high) + rolling 90-frame FPS DPR watchdog
+ * - Zero-allocation per-frame pose evaluation (0 GC pressure during scroll)
  * - Single shared 3x2 PBR texture atlas (Color + packed ORM + Emissive) -> 0 shader/material switches
  * - Only 21 total draw calls across the entire 3D scene
  * - 0 React re-renders during scroll + IntersectionObserver GPU pause when below the hero
  */
-export default function KineticObsidian3DCanvas({ progressRef }) {
+function KineticObsidian3DCanvas({ progressRef }) {
   const containerRef = useRef(null);
   const [fallbackMode, setFallbackMode] = useState(false);
 
@@ -1049,10 +948,12 @@ export default function KineticObsidian3DCanvas({ progressRef }) {
       return;
     }
 
+    const perfConfig = detectPerformanceTier();
+
     let renderer;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: true,
+        antialias: perfConfig.antialias,
         alpha: false,
         powerPreference: 'high-performance',
         stencil: false
@@ -1074,9 +975,9 @@ export default function KineticObsidian3DCanvas({ progressRef }) {
     canvas.style.height = '100%';
     canvas.style.display = 'block';
     canvas.style.transform = 'translateZ(0)';
+    canvas.style.opacity = '0';
+    canvas.style.transition = 'opacity 320ms ease-out';
     container.appendChild(canvas);
-
-    const initialMobile = window.innerWidth < 768;
 
     // 1. Scene & Camera
     const scene = new THREE.Scene();
@@ -1104,7 +1005,7 @@ export default function KineticObsidian3DCanvas({ progressRef }) {
     rimLight.position.set(-6, 5, -4);
     scene.add(rimLight);
 
-    // 4. Shared Slab Frame & 6 UV-Mapped Atlas Core Geometries
+    // 4. Shared Slab Frame & 6 UV-Mapped Atlas Core Geometries (tier-scaled vertex count)
     const outerW = 1.18;
     const outerH = 2.42;
     const goldShape = createRoundedRectShape(outerW, outerH, 0.12);
@@ -1113,8 +1014,8 @@ export default function KineticObsidian3DCanvas({ progressRef }) {
       bevelEnabled: true,
       bevelThickness: 0.056,
       bevelSize: 0.056,
-      bevelSegments: 4,
-      curveSegments: 14
+      bevelSegments: perfConfig.bevelSegments,
+      curveSegments: perfConfig.curveSegments
     });
     goldGeo.center();
 
@@ -1126,8 +1027,8 @@ export default function KineticObsidian3DCanvas({ progressRef }) {
       bevelEnabled: true,
       bevelThickness: 0.008,
       bevelSize: 0.008,
-      bevelSegments: 2,
-      curveSegments: 10
+      bevelSegments: Math.min(2, perfConfig.bevelSegments),
+      curveSegments: Math.min(10, perfConfig.curveSegments)
     });
     baseCoreGeo.center();
 
@@ -1138,7 +1039,7 @@ export default function KineticObsidian3DCanvas({ progressRef }) {
     baseCoreGeo.dispose();
 
     // 5. Single Packed PBR Atlas + Shared Materials (0 material switches across all 9 slabs)
-    const niaAtlas = createNIAObsidianAtlas(initialMobile);
+    const niaAtlas = createNIAObsidianAtlas(perfConfig);
 
     let isDisposed = false;
     const logoImg = new Image();
@@ -1150,14 +1051,21 @@ export default function KineticObsidian3DCanvas({ progressRef }) {
     };
     logoImg.src = '/nia-logo.png';
 
-    const goldMat = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color(0xeec966),
-      metalness: 0.96,
-      roughness: 0.14,
-      clearcoat: 0.45,
-      clearcoatRoughness: 0.12,
-      envMapIntensity: 1.95
-    });
+    const goldMat = perfConfig.usePhysicalGold
+      ? new THREE.MeshPhysicalMaterial({
+          color: new THREE.Color(0xeec966),
+          metalness: 0.96,
+          roughness: 0.14,
+          clearcoat: 0.45,
+          clearcoatRoughness: 0.12,
+          envMapIntensity: 1.95
+        })
+      : new THREE.MeshStandardMaterial({
+          color: new THREE.Color(0xeec966),
+          metalness: 0.96,
+          roughness: 0.16,
+          envMapIntensity: 1.85
+        });
 
     // Packed ORM: roughnessMap reads Green channel, metalnessMap reads Blue channel
     const obsidianMat = new THREE.MeshStandardMaterial({
@@ -1207,8 +1115,8 @@ export default function KineticObsidian3DCanvas({ progressRef }) {
     coreGlowSprite.scale.set(7.6, 5.8, 1);
     sculptureGroup.add(coreGlowSprite);
 
-    // 9. Subtle Floating 24k Gold Micro-Dust Particles
-    const particleCount = initialMobile ? 75 : 110;
+    // 8. Subtle Floating 24k Gold Micro-Dust Particles (tier-scaled)
+    const particleCount = perfConfig.dustCount;
     const particlePositions = new Float32Array(particleCount * 3);
     for (let i = 0; i < particleCount; i++) {
       const radius = 2.4 + Math.random() * 6.8;
@@ -1237,13 +1145,15 @@ export default function KineticObsidian3DCanvas({ progressRef }) {
     const dustPoints = new THREE.Points(dustGeo, dustMat);
     scene.add(dustPoints);
 
-    // 9B. Refined Blinking Background Starfield (1 GPU shader draw call, zero CPU updates)
-    const starfield = createBlinkingStarfield(initialMobile);
+    // 9. Refined Blinking Background Starfield (1 GPU shader draw call, zero CPU updates)
+    const starfield = createBlinkingStarfield(perfConfig);
     scene.add(starfield.points);
 
-    // 10. Responsive Viewport Resize & Aspect Framing
-    let isMobile = initialMobile;
+    // 10. Responsive Viewport Resize, Aspect Framing & Adaptive DPR Cap
+    let isMobile = perfConfig.isMobile;
     let baseCameraZ = 9.7;
+    let adaptiveMaxDpr = perfConfig.maxDpr;
+    let currentAppliedDpr = 1;
 
     const handleResize = () => {
       const rect = container.getBoundingClientRect();
@@ -1252,11 +1162,11 @@ export default function KineticObsidian3DCanvas({ progressRef }) {
       const aspect = width / height;
 
       isMobile = width < 768;
-      const maxDpr = isMobile ? 1.5 : 2;
-      const appliedDpr = Math.min(window.devicePixelRatio || 1, maxDpr);
-      renderer.setPixelRatio(appliedDpr);
+      const viewportCap = isMobile ? Math.min(adaptiveMaxDpr, 1.35) : adaptiveMaxDpr;
+      currentAppliedDpr = Math.min(window.devicePixelRatio || 1, viewportCap);
+      renderer.setPixelRatio(currentAppliedDpr);
       renderer.setSize(width, height, false);
-      starfield.uniforms.uPixelRatio.value = appliedDpr;
+      starfield.uniforms.uPixelRatio.value = currentAppliedDpr;
 
       camera.aspect = aspect;
       camera.updateProjectionMatrix();
@@ -1302,11 +1212,15 @@ export default function KineticObsidian3DCanvas({ progressRef }) {
     };
     canvas.addEventListener('webglcontextlost', handleContextLost, false);
 
-    // 13. Frame-Rate Independent 60/120fps Render Loop
+    // 13. Zero-Allocation 60/120fps Render Loop + Rolling 90-Frame FPS Watchdog
     let rafId = 0;
     let lastTime = performance.now();
     let elapsed = 0;
     let smoothProgress = progressRef?.current ?? 0;
+    let hasPaintedFirstFrame = false;
+    let watchdogSamples = 0;
+    let watchdogDtMs = 0;
+    const poseBuf = createPoseBuffer();
 
     const animate = (now) => {
       rafId = requestAnimationFrame(animate);
@@ -1315,9 +1229,27 @@ export default function KineticObsidian3DCanvas({ progressRef }) {
         return;
       }
 
-      const dt = Math.min((now - lastTime) / 1000, 0.05);
+      const rawDtMs = now - lastTime;
+      const dt = Math.min(rawDtMs / 1000, 0.05);
       lastTime = now;
       elapsed += dt;
+
+      // Rolling 90-frame FPS watchdog: step DPR down gracefully if sustained frame time > 26ms
+      if (rawDtMs > 0 && rawDtMs < 250 && currentAppliedDpr > 1.0) {
+        watchdogDtMs += rawDtMs;
+        watchdogSamples++;
+        if (watchdogSamples >= 90) {
+          const avgFrameMs = watchdogDtMs / watchdogSamples;
+          watchdogDtMs = 0;
+          watchdogSamples = 0;
+          if (avgFrameMs > 26) {
+            adaptiveMaxDpr = Math.max(1.0, Number((currentAppliedDpr - 0.35).toFixed(2)));
+            currentAppliedDpr = Math.min(window.devicePixelRatio || 1, adaptiveMaxDpr);
+            renderer.setPixelRatio(currentAppliedDpr);
+            starfield.uniforms.uPixelRatio.value = currentAppliedDpr;
+          }
+        }
+      }
 
       const targetProgress = Math.max(0, Math.min(1, progressRef?.current ?? 0));
       const pDelta = targetProgress - smoothProgress;
@@ -1329,16 +1261,16 @@ export default function KineticObsidian3DCanvas({ progressRef }) {
       pointerCurrent.y += (pointerTarget.y - pointerCurrent.y) * ptrFactor;
 
       for (let i = 0; i < SLAB_COUNT; i++) {
-        const pose = evaluateSlabPose(i, smoothProgress, isMobile);
+        evaluateSlabPoseInto(i, smoothProgress, isMobile, poseBuf);
         const slab = slabs[i];
 
         const phase = elapsed * 0.72 + i * 0.68;
         const floatY = Math.sin(phase) * 0.05;
         const floatRot = Math.cos(phase * 0.85) * 0.022;
 
-        slab.position.set(pose.x, pose.y + floatY, pose.z);
-        slab.rotation.set(pose.rx + floatRot, pose.ry, pose.rz);
-        slab.scale.setScalar(pose.s);
+        slab.position.set(poseBuf.x, poseBuf.y + floatY, poseBuf.z);
+        slab.rotation.set(poseBuf.rx + floatRot, poseBuf.ry, poseBuf.rz);
+        slab.scale.setScalar(poseBuf.s);
       }
 
       const stage1RightOffset = isMobile ? 0 : (1 - smoothstep(0.0, 0.24, smoothProgress)) * 0.42;
@@ -1372,6 +1304,11 @@ export default function KineticObsidian3DCanvas({ progressRef }) {
       starfield.points.position.y = pointerCurrent.y * 0.22 + smoothProgress * 0.65;
 
       renderer.render(scene, camera);
+
+      if (!hasPaintedFirstFrame) {
+        hasPaintedFirstFrame = true;
+        canvas.style.opacity = '1';
+      }
     };
 
     rafId = requestAnimationFrame(animate);
@@ -1468,3 +1405,5 @@ export default function KineticObsidian3DCanvas({ progressRef }) {
     </div>
   );
 }
+
+export default memo(KineticObsidian3DCanvas);

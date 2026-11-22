@@ -64,3 +64,9 @@
 .animate-scroll-hairline {
   animation: scrollHairline 2.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
+
+/* Defer layout & paint of offscreen below-the-fold sections until scrolled near viewport */
+.content-visibility-section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 640px;
+}

@@ -1,13 +1,14 @@
-import React, { useState, useEffect, useCallback, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import HomePage from './pages/HomePage';
-import Layout from './components/Layout';
 
 const loadAuthPage = () => import('./pages/AuthPage');
+const loadLayout = () => import('./components/Layout');
 const loadShareholderWorkspace = () => import('./pages/shareholder/ShareholderWorkspace');
 const loadAdminWorkspace = () => import('./pages/admin/AdminWorkspace');
 
 const AuthPage = lazy(loadAuthPage);
+const Layout = lazy(loadLayout);
 const ShareholderWorkspace = lazy(loadShareholderWorkspace);
 const AdminWorkspace = lazy(loadAdminWorkspace);
 
@@ -70,44 +71,47 @@ function PortalRouter() {
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
 
-  useEffect(() => {
-    // Preload AuthPage right after initial homepage paint so "Sign In to Portal" is 0ms instant,
-    // and preload workspace chunks when browser is idle or when user enters Auth view.
-    const authTimer = setTimeout(() => {
-      loadAuthPage();
-    }, 120);
+  const wasLoggedInRef = useRef(Boolean(user));
 
-    const preloadChunks = () => {
-      loadShareholderWorkspace();
-      loadAdminWorkspace();
-    };
+  useEffect(() => {
+    // Only preload heavyweight workspace bundles once the user navigates to Sign In.
+    // On the public 3D homepage, defer only lightweight AuthPage until the browser is idle
+    // so initial WebGL boot & FCP have 100% network + main-thread priority.
     if (authView === 'auth') {
       loadAuthPage();
-      preloadChunks();
-      return () => clearTimeout(authTimer);
+      loadLayout();
+      loadShareholderWorkspace();
+      loadAdminWorkspace();
+      return undefined;
     }
+
+    if (user) {
+      return undefined;
+    }
+
     if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
-      const idleId = window.requestIdleCallback(preloadChunks, { timeout: 2500 });
-      return () => {
-        clearTimeout(authTimer);
-        window.cancelIdleCallback(idleId);
-      };
+      const idleId = window.requestIdleCallback(() => {
+        loadAuthPage();
+      }, { timeout: 2500 });
+      return () => window.cancelIdleCallback(idleId);
     }
-    const timer = setTimeout(preloadChunks, 1500);
-    return () => {
-      clearTimeout(authTimer);
-      clearTimeout(timer);
-    };
-  }, [authView]);
+
+    const timer = setTimeout(() => {
+      loadAuthPage();
+    }, 1800);
+    return () => clearTimeout(timer);
+  }, [authView, user]);
 
   useEffect(() => {
-    if (!user) {
-      // Clear cached workspace data asynchronously upon logout
+    // Clear cached workspace data ONLY on an actual logged-in -> logged-out transition
+    // (avoids downloading 220 kB of admin/shareholder workspace chunks for public homepage visitors).
+    if (wasLoggedInRef.current && !user) {
       loadAdminWorkspace().then((m) => m.clearAdminWorkspaceCache && m.clearAdminWorkspaceCache());
       loadShareholderWorkspace().then(
         (m) => m.clearShareholderWorkspaceCache && m.clearShareholderWorkspaceCache()
       );
     }
+    wasLoggedInRef.current = Boolean(user);
   }, [user]);
 
   const handleBadgesUpdate = useCallback((partial) => {
@@ -157,6 +161,7 @@ function PortalRouter() {
     }
     return (
       <HomePage
+        onPreloadAuth={loadAuthPage}
         onNavigateToAuth={(targetMode = 'signin') => {
           setAuthInitialMode(targetMode);
           setAuthView('auth');
@@ -167,35 +172,37 @@ function PortalRouter() {
   }
 
   return (
-    <Layout
-      workspaceMode={isStaff ? workspaceMode : 'shareholder'}
-      setWorkspaceMode={setWorkspaceMode}
-      activeTab={activeTab}
-      setActiveTab={setActiveTab}
-      badges={badges}
-      previewShareholderId={previewShareholderId}
-      setPreviewShareholderId={setPreviewShareholderId}
-      shareholdersList={shareholdersList}
-    >
-      <Suspense fallback={null}>
-        {isStaff && workspaceMode === 'admin' ? (
-          <AdminWorkspace
-            activeTab={activeTab}
-            setActiveTab={setActiveTab}
-            onBadgesUpdate={handleBadgesUpdate}
-            onShareholdersLoaded={handleShareholdersLoaded}
-            onInspectShareholderPortal={handleInspectShareholderPortal}
-          />
-        ) : (
-          <ShareholderWorkspace
-            activeTab={activeTab}
-            setActiveTab={setActiveTab}
-            previewShareholderId={isStaff ? previewShareholderId : user.shareholderId}
-            onBadgesUpdate={handleBadgesUpdate}
-          />
-        )}
-      </Suspense>
-    </Layout>
+    <Suspense fallback={<div className="min-h-screen bg-[#080C16]" />}>
+      <Layout
+        workspaceMode={isStaff ? workspaceMode : 'shareholder'}
+        setWorkspaceMode={setWorkspaceMode}
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        badges={badges}
+        previewShareholderId={previewShareholderId}
+        setPreviewShareholderId={setPreviewShareholderId}
+        shareholdersList={shareholdersList}
+      >
+        <Suspense fallback={null}>
+          {isStaff && workspaceMode === 'admin' ? (
+            <AdminWorkspace
+              activeTab={activeTab}
+              setActiveTab={setActiveTab}
+              onBadgesUpdate={handleBadgesUpdate}
+              onShareholdersLoaded={handleShareholdersLoaded}
+              onInspectShareholderPortal={handleInspectShareholderPortal}
+            />
+          ) : (
+            <ShareholderWorkspace
+              activeTab={activeTab}
+              setActiveTab={setActiveTab}
+              previewShareholderId={isStaff ? previewShareholderId : user.shareholderId}
+              onBadgesUpdate={handleBadgesUpdate}
+            />
+          )}
+        </Suspense>
+      </Layout>
+    </Suspense>
   );
 }
 

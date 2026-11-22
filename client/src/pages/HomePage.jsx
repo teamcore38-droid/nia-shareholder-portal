@@ -1,5 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
-import KineticObsidian3DCanvas from '../components/KineticObsidian3DCanvas';
+import React, { useState, useRef, useEffect, Suspense, lazy } from 'react';
 import {
   ShieldCheck,
   Lock,
@@ -29,77 +28,101 @@ import {
   Share2
 } from 'lucide-react';
 import { ApexBrandLogo } from '../components/ApexBrandLogo';
+import {
+  HERO_CHAPTERS,
+  getStageStyle,
+  applyStageStyleToElement,
+  findTransitionSettleTarget,
+  getActiveChapterIndex
+} from '../utils/kineticMotion';
 
-// Hero scroll timeline chapters (wide clean plateaus + unobstructed 3D motion interludes)
-const HERO_CHAPTERS = [
-  { id: 'overview', label: 'Overview', targetProgress: 0.0 },
-  { id: 'aperture', label: '3D Kinetic', targetProgress: 0.29 },
-  { id: 'network', label: 'Network', targetProgress: 0.50 },
-  { id: 'helix', label: '3D Motion', targetProgress: 0.67 },
-  { id: 'sectors', label: 'Sectors', targetProgress: 0.84 }
-];
+// Code-split Three.js WebGL 3D engine so hero typography & navbar achieve instant FCP/LCP
+const KineticObsidian3DCanvas = lazy(() => import('../components/KineticObsidian3DCanvas'));
 
-// Narrow half-faded transition windows: settle gently only if scroll stops inside one of these
-const TRANSITION_ZONES = [
-  { start: 0.16, end: 0.21, snapLow: 0.0, snapHigh: 0.29 },
-  { start: 0.39, end: 0.44, snapLow: 0.29, snapHigh: 0.50 },
-  { start: 0.56, end: 0.61, snapLow: 0.50, snapHigh: 0.67 },
-  { start: 0.73, end: 0.78, snapLow: 0.67, snapHigh: 0.84 },
-  { start: 0.90, end: 0.96, snapLow: 0.84, snapHigh: 1.0 }
-];
+// Lightweight obsidian-gold atmospheric backdrop rendered while Three.js boots asynchronously
+function HeroObsidianBackdrop() {
+  return (
+    <div
+      aria-hidden="true"
+      className="absolute inset-0 pointer-events-none z-0"
+      style={{
+        background:
+          'radial-gradient(circle at 54% 48%, rgba(212, 175, 55, 0.16) 0%, rgba(12, 16, 28, 0.72) 42%, #060911 85%)'
+      }}
+    />
+  );
+}
 
-// Computes crisp Hermite opacity and subtle vertical glide across scroll stages
-const getStageStyle = (progress, enterStart, enterEnd, exitStart, exitEnd) => {
-  let opacity = 0;
-  let translateY = 20;
-  let scale = 0.985;
+const CHAPTER_1_INITIAL_STYLE = getStageStyle(0, -0.1, 0.0, 0.16, 0.21);
+const CHAPTER_2_INITIAL_STYLE = getStageStyle(0, 0.39, 0.44, 0.56, 0.61);
+const CHAPTER_3_INITIAL_STYLE = getStageStyle(0, 0.73, 0.78, 0.90, 0.96);
 
-  if (progress <= enterStart) {
-    opacity = 0;
-    translateY = 20;
-    scale = 0.985;
-  } else if (progress < enterEnd) {
-    const t = (progress - enterStart) / (enterEnd - enterStart);
-    const ease = t * t * (3 - 2 * t);
-    opacity = ease;
-    translateY = (1 - ease) * 20;
-    scale = 0.985 + ease * 0.015;
-  } else if (progress <= exitStart) {
-    opacity = 1;
-    translateY = 0;
-    scale = 1;
-  } else if (progress < exitEnd) {
-    const t = (progress - exitStart) / (exitEnd - exitStart);
-    const ease = t * t * (3 - 2 * t);
-    opacity = 1 - ease;
-    translateY = -ease * 18;
-    scale = 1 - ease * 0.012;
-  } else {
-    opacity = 0;
-    translateY = -18;
-    scale = 0.988;
+const HERO_SECTORS = ['REAL ESTATE', 'CONSTRUCTION', 'INVESTMENT', 'TRADING', 'CONSULTANCY', 'SERVICES'];
+
+// Hoisted static data arrays (never reallocated on re-render)
+const NIA_DIVISIONS = [
+  {
+    title: 'REAL ESTATE',
+    subtitle: 'Commercial & Residential Developments',
+    desc: 'Premier land acquisition, luxury residential complexes, and commercial property development across Sri Lanka.',
+    icon: Home
+  },
+  {
+    title: 'CONSTRUCTION',
+    subtitle: 'Civil & Structural Engineering',
+    desc: 'End-to-end architectural construction, modern corporate towers, and high-standard infrastructure projects.',
+    icon: HardHat
+  },
+  {
+    title: 'INVESTMENT',
+    subtitle: 'Strategic Capital & Equity Growth',
+    desc: 'Disciplined capital allocation, shareholder wealth creation, and high-yield institutional portfolio management.',
+    icon: TrendingUp
+  },
+  {
+    title: 'TRADING',
+    subtitle: 'International & Domestic Commerce',
+    desc: 'Cross-border commodity trading, supply chain networks, and strategic import/export partnerships.',
+    icon: Globe
+  },
+  {
+    title: 'CONSULTANCY',
+    subtitle: 'Corporate & Financial Advisory',
+    desc: 'Enterprise structuring, project feasibility, regulatory compliance, and executive management consultancy.',
+    icon: Users
+  },
+  {
+    title: 'SERVICES',
+    subtitle: 'Integrated Facility & Enterprise Solutions',
+    desc: 'Comprehensive operational support, property management, and value-added corporate services.',
+    icon: Settings
   }
+];
 
-  return {
-    opacity: Number(opacity.toFixed(3)),
-    transform: `translate3d(0, ${translateY.toFixed(1)}px, 0) scale(${scale.toFixed(4)})`,
-    pointerEvents: opacity > 0.4 ? 'auto' : 'none',
-    visibility: opacity > 0.01 ? 'visible' : 'hidden',
-    willChange: 'transform, opacity'
-  };
-};
+const FAQS = [
+  {
+    q: 'What is the 60 Digital Branch Locations – Islandwide Coverage initiative?',
+    a: 'Following the closure of physical branch offices, Nexus International Alliance (NIA) is transitioning towards a fully digital branch operating system. Our planned network of 60 Digital Branch Locations covers all 25 administrative districts of Sri Lanka, major commercial areas, and five dedicated Digital Branch Locations in the capital city—operating through our official website, software systems, applications, and authorized digital communication channels.'
+  },
+  {
+    q: 'Do the 60 Digital Branch Locations represent 60 new physical office buildings?',
+    a: 'No. Please understand that these 60 locations are part of our planned digital branch network and do not represent 60 new physical office buildings. All official digital branch locations, operating details, department information, and service access instructions will be announced through our official company website once the development and verification process is completed.'
+  },
+  {
+    q: 'Can I visit or send documents/parcels to previous physical branch addresses?',
+    a: 'No. Please do not visit previous physical branch addresses for company services, and do not send documents or parcels to any previous branch address without management approval. Contact the relevant department through our authorized digital channels for official postal delivery instructions.'
+  },
+  {
+    q: 'How do I log in to my NIA Group Shareholder or Staff account?',
+    a: 'You can sign in using either your unique Shareholder ID or your registered email address alongside your secure password. If your email was newly enrolled by the registry, select "Activate Invite" to set your permanent credentials.'
+  },
+  {
+    q: 'How are share valuations and registry records secured in the digital system?',
+    a: 'Valuations and share movements are managed under a strict dual-control (Maker-Checker) protocol with 256-bit encryption, multi-factor staff verification, and an immutable ledger audit trail.'
+  }
+];
 
-// Direct DOM style writer (0 React re-renders during scroll)
-const applyStageStyleToElement = (el, progress, enterStart, enterEnd, exitStart, exitEnd) => {
-  if (!el) return;
-  const style = getStageStyle(progress, enterStart, enterEnd, exitStart, exitEnd);
-  el.style.opacity = String(style.opacity);
-  el.style.transform = style.transform;
-  el.style.pointerEvents = style.pointerEvents;
-  el.style.visibility = style.visibility;
-};
-
-export default function HomePage({ onNavigateToAuth }) {
+export default function HomePage({ onNavigateToAuth, onPreloadAuth }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Active showcase tab: 'shareholder' | 'governance' | 'documents'
@@ -111,6 +134,7 @@ export default function HomePage({ onNavigateToAuth }) {
   // Zero-re-render ref-driven 3D scroll architecture
   const heroTrackRef = useRef(null);
   const heroProgressRef = useRef(0);
+  const trackMetricsRef = useRef({ trackTop: 0, totalScrollable: 0 });
   const chapter1Ref = useRef(null);
   const chapter2Ref = useRef(null);
   const chapter3Ref = useRef(null);
@@ -119,19 +143,11 @@ export default function HomePage({ onNavigateToAuth }) {
   const chapterPipRefs = useRef([]);
   const isProgrammaticScrollRef = useRef(false);
 
-  const chapter1InitialStyle = getStageStyle(0, -0.1, 0.0, 0.16, 0.21);
-  const chapter2InitialStyle = getStageStyle(0, 0.39, 0.44, 0.56, 0.61);
-  const chapter3InitialStyle = getStageStyle(0, 0.73, 0.78, 0.90, 0.96);
-
   const jumpToHeroProgress = (targetProgress) => {
-    const el = heroTrackRef.current;
-    if (!el) return;
-    const totalScrollable = el.offsetHeight - window.innerHeight;
+    const { trackTop, totalScrollable } = trackMetricsRef.current;
     if (totalScrollable <= 0) return;
 
     isProgrammaticScrollRef.current = true;
-    const rect = el.getBoundingClientRect();
-    const trackTop = rect.top + window.scrollY;
     window.scrollTo({
       top: Math.max(0, Math.round(trackTop + totalScrollable * targetProgress)),
       behavior: 'smooth'
@@ -143,19 +159,21 @@ export default function HomePage({ onNavigateToAuth }) {
 
   useEffect(() => {
     let ticking = false;
+    let rafId = 0;
     let settleTimeout = null;
     let isTouchActive = false;
 
+    // Cache hero geometry once on mount & resize -> 0 forced layout reflows during scroll
+    const measureTrackMetrics = () => {
+      const el = heroTrackRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      trackMetricsRef.current.trackTop = rect.top + window.scrollY;
+      trackMetricsRef.current.totalScrollable = Math.max(0, el.offsetHeight - window.innerHeight);
+    };
+
     const updateActivePips = (progress) => {
-      let activeIdx = 0;
-      let minDist = Infinity;
-      for (let i = 0; i < HERO_CHAPTERS.length; i++) {
-        const d = Math.abs(HERO_CHAPTERS[i].targetProgress - progress);
-        if (d < minDist) {
-          minDist = d;
-          activeIdx = i;
-        }
-      }
+      const activeIdx = getActiveChapterIndex(progress);
       for (let i = 0; i < HERO_CHAPTERS.length; i++) {
         const pip = chapterPipRefs.current[i];
         if (!pip) continue;
@@ -167,36 +185,32 @@ export default function HomePage({ onNavigateToAuth }) {
     };
 
     const updateScrollStages = () => {
-      const el = heroTrackRef.current;
-      if (el) {
-        const rect = el.getBoundingClientRect();
-        const totalScrollable = el.offsetHeight - window.innerHeight;
-        if (totalScrollable > 0) {
-          const scrolled = -rect.top;
-          const progress = Math.max(0, Math.min(1, scrolled / totalScrollable));
-          heroProgressRef.current = progress;
+      const { trackTop, totalScrollable } = trackMetricsRef.current;
+      if (totalScrollable > 0) {
+        const scrolled = window.scrollY - trackTop;
+        const progress = Math.max(0, Math.min(1, scrolled / totalScrollable));
+        heroProgressRef.current = progress;
 
-          // 1. Update hero chapter overlays directly via GPU transforms
-          applyStageStyleToElement(chapter1Ref.current, progress, -0.1, 0.0, 0.16, 0.21);
-          applyStageStyleToElement(chapter2Ref.current, progress, 0.39, 0.44, 0.56, 0.61);
-          applyStageStyleToElement(chapter3Ref.current, progress, 0.73, 0.78, 0.90, 0.96);
+        // 1. Update hero chapter overlays directly via GPU transforms
+        applyStageStyleToElement(chapter1Ref.current, progress, -0.1, 0.0, 0.16, 0.21);
+        applyStageStyleToElement(chapter2Ref.current, progress, 0.39, 0.44, 0.56, 0.61);
+        applyStageStyleToElement(chapter3Ref.current, progress, 0.73, 0.78, 0.90, 0.96);
 
-          // 2. Fade out the bottom "Scroll to Explore" prompt once user begins scrolling
-          if (scrollCueRef.current) {
-            const cueOpacity = Math.max(0, 1 - progress / 0.055);
-            scrollCueRef.current.style.opacity = cueOpacity.toFixed(3);
-            scrollCueRef.current.style.visibility = cueOpacity > 0.01 ? 'visible' : 'hidden';
-          }
-
-          // 3. Update hairline gold progress bar across the top edge
-          if (progressBarRef.current) {
-            progressBarRef.current.style.transform = `scaleX(${progress.toFixed(4)})`;
-            progressBarRef.current.style.opacity = progress > 0.005 && progress < 0.995 ? '1' : '0';
-          }
-
-          // 4. Update right-edge chapter indicator dots
-          updateActivePips(progress);
+        // 2. Fade out the bottom "Scroll to Explore" prompt once user begins scrolling
+        if (scrollCueRef.current) {
+          const cueOpacity = Math.max(0, 1 - progress / 0.055);
+          scrollCueRef.current.style.opacity = cueOpacity.toFixed(3);
+          scrollCueRef.current.style.visibility = cueOpacity > 0.01 ? 'visible' : 'hidden';
         }
+
+        // 3. Update hairline gold progress bar across the top edge
+        if (progressBarRef.current) {
+          progressBarRef.current.style.transform = `scaleX(${progress.toFixed(4)})`;
+          progressBarRef.current.style.opacity = progress > 0.005 && progress < 0.995 ? '1' : '0';
+        }
+
+        // 4. Update right-edge chapter indicator dots
+        updateActivePips(progress);
       }
       ticking = false;
     };
@@ -204,28 +218,18 @@ export default function HomePage({ onNavigateToAuth }) {
     // Gently nudge out ONLY if scroll stops inside an ambiguous half-faded transition zone
     const evaluateTransitionSettle = () => {
       if (isTouchActive || isProgrammaticScrollRef.current) return;
-      const el = heroTrackRef.current;
-      if (!el) return;
-
-      const rect = el.getBoundingClientRect();
-      const totalScrollable = el.offsetHeight - window.innerHeight;
+      const { trackTop, totalScrollable } = trackMetricsRef.current;
       if (totalScrollable <= 0) return;
 
-      const scrolled = -rect.top;
+      const scrolled = window.scrollY - trackTop;
       const progress = scrolled / totalScrollable;
-      if (progress <= 0.01 || progress >= 0.985) return;
+      const target = findTransitionSettleTarget(progress);
+      if (target === null) return;
 
-      for (const zone of TRANSITION_ZONES) {
-        if (progress > zone.start && progress < zone.end) {
-          const mid = (zone.start + zone.end) / 2;
-          const target = progress >= mid ? zone.snapHigh : zone.snapLow;
-          const targetScrolled = totalScrollable * target;
-          const deltaY = targetScrolled - scrolled;
-          if (Math.abs(deltaY) > 6) {
-            window.scrollBy({ top: deltaY, behavior: 'smooth' });
-          }
-          break;
-        }
+      const targetScrolled = totalScrollable * target;
+      const deltaY = targetScrolled - scrolled;
+      if (Math.abs(deltaY) > 6) {
+        window.scrollBy({ top: deltaY, behavior: 'smooth' });
       }
     };
 
@@ -237,9 +241,14 @@ export default function HomePage({ onNavigateToAuth }) {
     const handleScroll = () => {
       if (!ticking) {
         ticking = true;
-        requestAnimationFrame(updateScrollStages);
+        rafId = requestAnimationFrame(updateScrollStages);
       }
       scheduleSettle();
+    };
+
+    const handleResize = () => {
+      measureTrackMetrics();
+      handleScroll();
     };
 
     const onTouchStart = () => {
@@ -251,86 +260,35 @@ export default function HomePage({ onNavigateToAuth }) {
       scheduleSettle();
     };
 
+    let resizeObserver = null;
+    if (typeof ResizeObserver !== 'undefined' && heroTrackRef.current) {
+      resizeObserver = new ResizeObserver(() => {
+        measureTrackMetrics();
+        updateScrollStages();
+      });
+      resizeObserver.observe(heroTrackRef.current);
+    }
+
     window.addEventListener('scroll', handleScroll, { passive: true });
-    window.addEventListener('resize', handleScroll, { passive: true });
+    window.addEventListener('resize', handleResize, { passive: true });
     window.addEventListener('touchstart', onTouchStart, { passive: true });
     window.addEventListener('touchend', onTouchEnd, { passive: true });
     window.addEventListener('touchcancel', onTouchEnd, { passive: true });
 
+    measureTrackMetrics();
     updateScrollStages();
 
     return () => {
+      cancelAnimationFrame(rafId);
       clearTimeout(settleTimeout);
+      if (resizeObserver) resizeObserver.disconnect();
       window.removeEventListener('scroll', handleScroll);
-      window.removeEventListener('resize', handleScroll);
+      window.removeEventListener('resize', handleResize);
       window.removeEventListener('touchstart', onTouchStart);
       window.removeEventListener('touchend', onTouchEnd);
       window.removeEventListener('touchcancel', onTouchEnd);
     };
   }, []);
-
-  // The 6 Official Business Sectors from the NIA Group Building Facade
-  const niaDivisions = [
-    {
-      title: 'REAL ESTATE',
-      subtitle: 'Commercial & Residential Developments',
-      desc: 'Premier land acquisition, luxury residential complexes, and commercial property development across Sri Lanka.',
-      icon: Home
-    },
-    {
-      title: 'CONSTRUCTION',
-      subtitle: 'Civil & Structural Engineering',
-      desc: 'End-to-end architectural construction, modern corporate towers, and high-standard infrastructure projects.',
-      icon: HardHat
-    },
-    {
-      title: 'INVESTMENT',
-      subtitle: 'Strategic Capital & Equity Growth',
-      desc: 'Disciplined capital allocation, shareholder wealth creation, and high-yield institutional portfolio management.',
-      icon: TrendingUp
-    },
-    {
-      title: 'TRADING',
-      subtitle: 'International & Domestic Commerce',
-      desc: 'Cross-border commodity trading, supply chain networks, and strategic import/export partnerships.',
-      icon: Globe
-    },
-    {
-      title: 'CONSULTANCY',
-      subtitle: 'Corporate & Financial Advisory',
-      desc: 'Enterprise structuring, project feasibility, regulatory compliance, and executive management consultancy.',
-      icon: Users
-    },
-    {
-      title: 'SERVICES',
-      subtitle: 'Integrated Facility & Enterprise Solutions',
-      desc: 'Comprehensive operational support, property management, and value-added corporate services.',
-      icon: Settings
-    }
-  ];
-
-  const faqs = [
-    {
-      q: 'What is the 60 Digital Branch Locations – Islandwide Coverage initiative?',
-      a: 'Following the closure of physical branch offices, Nexus International Alliance (NIA) is transitioning towards a fully digital branch operating system. Our planned network of 60 Digital Branch Locations covers all 25 administrative districts of Sri Lanka, major commercial areas, and five dedicated Digital Branch Locations in the capital city—operating through our official website, software systems, applications, and authorized digital communication channels.'
-    },
-    {
-      q: 'Do the 60 Digital Branch Locations represent 60 new physical office buildings?',
-      a: 'No. Please understand that these 60 locations are part of our planned digital branch network and do not represent 60 new physical office buildings. All official digital branch locations, operating details, department information, and service access instructions will be announced through our official company website once the development and verification process is completed.'
-    },
-    {
-      q: 'Can I visit or send documents/parcels to previous physical branch addresses?',
-      a: 'No. Please do not visit previous physical branch addresses for company services, and do not send documents or parcels to any previous branch address without management approval. Contact the relevant department through our authorized digital channels for official postal delivery instructions.'
-    },
-    {
-      q: 'How do I log in to my NIA Group Shareholder or Staff account?',
-      a: 'You can sign in using either your unique Shareholder ID or your registered email address alongside your secure password. If your email was newly enrolled by the registry, select "Activate Invite" to set your permanent credentials.'
-    },
-    {
-      q: 'How are share valuations and registry records secured in the digital system?',
-      a: 'Valuations and share movements are managed under a strict dual-control (Maker-Checker) protocol with 256-bit encryption, multi-factor staff verification, and an immutable ledger audit trail.'
-    }
-  ];
 
   const scrollToSection = (id) => {
     setMobileMenuOpen(false);
@@ -405,6 +363,8 @@ export default function HomePage({ onNavigateToAuth }) {
           <div className="hidden lg:flex items-center">
             <button
               type="button"
+              onMouseEnter={onPreloadAuth}
+              onFocus={onPreloadAuth}
               onClick={() => onNavigateToAuth('signin')}
               className="group px-6 py-2.5 rounded-xl bg-gradient-to-r from-[#D4AF37] via-[#F3E5AB] to-[#FDE047] hover:from-[#FDE047] hover:to-[#D4AF37] text-slate-950 text-xs font-extrabold shadow-[0_4px_24px_rgba(212,175,55,0.38)] flex items-center gap-2 transition-all cursor-pointer hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap"
             >
@@ -417,6 +377,8 @@ export default function HomePage({ onNavigateToAuth }) {
           <div className="lg:hidden flex items-center gap-2 shrink-0">
             <button
               type="button"
+              onTouchStart={onPreloadAuth}
+              onFocus={onPreloadAuth}
               onClick={() => onNavigateToAuth('signin')}
               className="px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-[#D4AF37] to-[#FDE047] text-slate-950 text-xs font-extrabold cursor-pointer whitespace-nowrap shrink-0"
             >
@@ -497,8 +459,10 @@ export default function HomePage({ onNavigateToAuth }) {
       <div ref={heroTrackRef} className="relative h-[420vh] w-full -mt-20">
         {/* Sticky Full-Viewport 3D Stage */}
         <div className="sticky top-0 h-screen w-full overflow-hidden flex flex-col justify-center">
-          {/* Live Hardware-Accelerated Three.js 3D Kinetic Obsidian & Gold Sculpture */}
-          <KineticObsidian3DCanvas progressRef={heroProgressRef} />
+          {/* Live Hardware-Accelerated Three.js 3D Kinetic Obsidian & Gold Sculpture (Code-Split Lazy) */}
+          <Suspense fallback={<HeroObsidianBackdrop />}>
+            <KineticObsidian3DCanvas progressRef={heroProgressRef} />
+          </Suspense>
 
           {/* Desktop Right-Edge Minimal Chapter Navigation Rail */}
           <div className="hidden xl:flex absolute right-6 top-1/2 -translate-y-1/2 z-30 flex-col items-end gap-3 pointer-events-auto">
@@ -533,8 +497,9 @@ export default function HomePage({ onNavigateToAuth }) {
           {/* ========================================================= */}
           <div
             ref={chapter1Ref}
+            data-testid="hero-stage-1"
             className="absolute inset-0 flex flex-col justify-start lg:justify-center z-10"
-            style={chapter1InitialStyle}
+            style={CHAPTER_1_INITIAL_STYLE}
           >
             <div className="relative z-10 w-full pt-24 pb-4 sm:pt-24 sm:pb-6 lg:pt-20 lg:pb-8 lg:my-auto">
               <section className="relative z-10 py-1 sm:py-3 lg:py-8 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -570,6 +535,8 @@ export default function HomePage({ onNavigateToAuth }) {
                     <div className="pt-1 sm:pt-2 flex flex-row items-center justify-center lg:justify-start gap-2.5 sm:gap-3.5">
                       <button
                         type="button"
+                        onMouseEnter={onPreloadAuth}
+                        onFocus={onPreloadAuth}
                         onClick={() => onNavigateToAuth('signin')}
                         className="flex-1 sm:flex-none px-4 sm:px-7 py-2.5 sm:py-3.5 rounded-xl bg-gradient-to-r from-[#D4AF37] via-[#E8C864] to-[#FDE047] hover:from-[#FDE047] hover:to-[#D4AF37] text-slate-950 font-extrabold text-xs sm:text-sm shadow-[0_12px_34px_rgba(212,175,55,0.42)] flex items-center justify-center gap-1.5 sm:gap-2 transition-all cursor-pointer hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap"
                       >
@@ -627,9 +594,9 @@ export default function HomePage({ onNavigateToAuth }) {
                         </span>
                       </div>
 
-                      {/* 2x2 Key Network Metrics */}
+                      {/* 2x2 Key Network Metrics (no nested backdrop-blur: parent card already blurs) */}
                       <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 lg:gap-4">
-                        <div className="relative p-2.5 sm:p-4 lg:p-5 rounded-xl sm:rounded-2xl bg-[#080C16]/85 border border-[#D4AF37]/30 backdrop-blur-md text-center group hover:border-[#FDE047]/70 transition-all shadow-lg overflow-hidden">
+                        <div className="relative p-2.5 sm:p-4 lg:p-5 rounded-xl sm:rounded-2xl bg-[#080C16]/85 border border-[#D4AF37]/30 text-center group hover:border-[#FDE047]/70 transition-all shadow-lg overflow-hidden">
                           <div className="w-6 h-6 sm:w-7 sm:h-7 mx-auto rounded-lg bg-[#D4AF37]/15 flex items-center justify-center text-[#FDE047] mb-1 sm:mb-2">
                             <MapPin className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                           </div>
@@ -642,7 +609,7 @@ export default function HomePage({ onNavigateToAuth }) {
                           <div className="absolute inset-x-0 bottom-0 h-0.5 bg-gradient-to-r from-transparent via-[#D4AF37]/60 to-transparent" />
                         </div>
 
-                        <div className="relative p-2.5 sm:p-4 lg:p-5 rounded-xl sm:rounded-2xl bg-[#080C16]/85 border border-[#D4AF37]/30 backdrop-blur-md text-center group hover:border-[#FDE047]/70 transition-all shadow-lg overflow-hidden">
+                        <div className="relative p-2.5 sm:p-4 lg:p-5 rounded-xl sm:rounded-2xl bg-[#080C16]/85 border border-[#D4AF37]/30 text-center group hover:border-[#FDE047]/70 transition-all shadow-lg overflow-hidden">
                           <div className="w-6 h-6 sm:w-7 sm:h-7 mx-auto rounded-lg bg-[#D4AF37]/15 flex items-center justify-center text-[#FDE047] mb-1 sm:mb-2">
                             <Layers className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                           </div>
@@ -655,7 +622,7 @@ export default function HomePage({ onNavigateToAuth }) {
                           <div className="absolute inset-x-0 bottom-0 h-0.5 bg-gradient-to-r from-transparent via-[#D4AF37]/60 to-transparent" />
                         </div>
 
-                        <div className="relative p-2.5 sm:p-4 lg:p-5 rounded-xl sm:rounded-2xl bg-[#080C16]/85 border border-[#D4AF37]/30 backdrop-blur-md text-center group hover:border-[#FDE047]/70 transition-all shadow-lg overflow-hidden">
+                        <div className="relative p-2.5 sm:p-4 lg:p-5 rounded-xl sm:rounded-2xl bg-[#080C16]/85 border border-[#D4AF37]/30 text-center group hover:border-[#FDE047]/70 transition-all shadow-lg overflow-hidden">
                           <div className="w-6 h-6 sm:w-7 sm:h-7 mx-auto rounded-lg bg-[#D4AF37]/15 flex items-center justify-center text-[#FDE047] mb-1 sm:mb-2">
                             <Building2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                           </div>
@@ -668,7 +635,7 @@ export default function HomePage({ onNavigateToAuth }) {
                           <div className="absolute inset-x-0 bottom-0 h-0.5 bg-gradient-to-r from-transparent via-[#D4AF37]/60 to-transparent" />
                         </div>
 
-                        <div className="relative p-2.5 sm:p-4 lg:p-5 rounded-xl sm:rounded-2xl bg-[#080C16]/85 border border-[#D4AF37]/30 backdrop-blur-md text-center group hover:border-[#FDE047]/70 transition-all shadow-lg overflow-hidden">
+                        <div className="relative p-2.5 sm:p-4 lg:p-5 rounded-xl sm:rounded-2xl bg-[#080C16]/85 border border-[#D4AF37]/30 text-center group hover:border-[#FDE047]/70 transition-all shadow-lg overflow-hidden">
                           <div className="w-6 h-6 sm:w-7 sm:h-7 mx-auto rounded-lg bg-[#D4AF37]/15 flex items-center justify-center text-[#FDE047] mb-1 sm:mb-2">
                             <Monitor className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                           </div>
@@ -709,8 +676,9 @@ export default function HomePage({ onNavigateToAuth }) {
           {/* ========================================================= */}
           <div
             ref={chapter2Ref}
+            data-testid="hero-stage-2"
             className="absolute inset-0 flex flex-col justify-center px-4 sm:px-6 lg:px-8 z-10 pointer-events-none"
-            style={chapter2InitialStyle}
+            style={CHAPTER_2_INITIAL_STYLE}
           >
             <div className="relative z-10 w-full max-w-6xl mx-auto text-center pt-16 lg:pt-20 my-auto">
               <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#060911]/80 border border-[#D4AF37]/50 backdrop-blur-xl text-xs font-bold text-[#FDE047] shadow-lg mb-3">
@@ -775,8 +743,9 @@ export default function HomePage({ onNavigateToAuth }) {
           {/* ========================================================= */}
           <div
             ref={chapter3Ref}
+            data-testid="hero-stage-3"
             className="absolute inset-0 flex flex-col justify-center px-4 sm:px-6 lg:px-8 z-10 pointer-events-none"
-            style={chapter3InitialStyle}
+            style={CHAPTER_3_INITIAL_STYLE}
           >
             <div className="relative z-10 w-full max-w-5xl mx-auto text-center pt-16 lg:pt-20 my-auto">
               <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#060911]/80 border border-[#D4AF37]/50 backdrop-blur-xl text-xs font-bold text-[#FDE047] shadow-lg mb-3">
@@ -800,7 +769,7 @@ export default function HomePage({ onNavigateToAuth }) {
 
               {/* 6 Sector Chips (Balanced single row on desktop, 3x2 tablet, 2x3 mobile) */}
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-nowrap items-center justify-center gap-2 max-w-4xl mx-auto mt-5">
-                {['REAL ESTATE', 'CONSTRUCTION', 'INVESTMENT', 'TRADING', 'CONSULTANCY', 'SERVICES'].map((sector) => (
+                {HERO_SECTORS.map((sector) => (
                   <span
                     key={sector}
                     className="px-3.5 py-1.5 rounded-xl bg-[#060911]/82 border border-[#D4AF37]/45 text-[#F3E5AB] text-[11px] font-extrabold backdrop-blur-xl shadow-md tracking-wider whitespace-nowrap"
@@ -898,7 +867,7 @@ export default function HomePage({ onNavigateToAuth }) {
       {/* ========================================================= */}
       <section
         id="official-announcement"
-        className="relative z-10 py-16 sm:py-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8"
+        className="content-visibility-section relative z-10 py-16 sm:py-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8"
       >
         <div className="rounded-3xl bg-gradient-to-b from-[#0D1322] via-[#0B101E] to-[#080C16] border-2 border-[#D4AF37]/50 p-6 sm:p-10 lg:p-12 shadow-[0_25px_70px_rgba(0,0,0,0.85)] space-y-8">
           {/* Announcement Header */}
@@ -1056,7 +1025,7 @@ export default function HomePage({ onNavigateToAuth }) {
       {/* ========================================================= */}
       {/* 4. ARCHITECTURAL SHOWCASE: NIA GROUP 6 CORE DIVISIONS     */}
       {/* ========================================================= */}
-      <section id="divisions" className="relative z-10 py-16 sm:py-22 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <section id="divisions" className="content-visibility-section relative z-10 py-16 sm:py-22 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="text-center max-w-3xl mx-auto mb-12">
           <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#FDE047] text-xs font-bold mb-3 uppercase tracking-wider">
             <Building2 className="w-3.5 h-3.5" />
@@ -1119,7 +1088,7 @@ export default function HomePage({ onNavigateToAuth }) {
 
           {/* Right 6-Division Architectural Grid (7 Columns) */}
           <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {niaDivisions.map((div) => {
+            {NIA_DIVISIONS.map((div) => {
               const IconComponent = div.icon;
               return (
                 <div
@@ -1158,7 +1127,7 @@ export default function HomePage({ onNavigateToAuth }) {
       {/* ========================================================= */}
       {/* 5. DIGITAL BRANCH NETWORK & WORK-FROM-HOME OPERATIONS     */}
       {/* ========================================================= */}
-      <section id="simulator" className="relative z-10 py-16 sm:py-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <section id="simulator" className="content-visibility-section relative z-10 py-16 sm:py-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="text-center max-w-2xl mx-auto mb-10">
           <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#FDE047] text-xs font-bold mb-3 uppercase tracking-wider">
             <Globe className="w-3.5 h-3.5" />
@@ -1227,7 +1196,7 @@ export default function HomePage({ onNavigateToAuth }) {
       {/* ========================================================= */}
       {/* 6. CORE PORTAL CAPABILITIES (GOLD & OBSIDIAN CARDS)       */}
       {/* ========================================================= */}
-      <section id="features" className="relative z-10 py-16 bg-[#05070E]/90 border-t border-[#D4AF37]/25">
+      <section id="features" className="content-visibility-section relative z-10 py-16 bg-[#05070E]/90 border-t border-[#D4AF37]/25">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-2xl mx-auto mb-12">
             <h2
@@ -1315,7 +1284,7 @@ export default function HomePage({ onNavigateToAuth }) {
       {/* ========================================================= */}
       {/* 7. TABBED WORKSPACE PREVIEW                               */}
       {/* ========================================================= */}
-      <section id="modules" className="relative z-10 py-16 sm:py-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <section id="modules" className="content-visibility-section relative z-10 py-16 sm:py-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="text-center max-w-2xl mx-auto mb-10">
           <h2
             className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight"
@@ -1523,7 +1492,7 @@ export default function HomePage({ onNavigateToAuth }) {
       {/* ========================================================= */}
       {/* 8. FREQUENTLY ASKED QUESTIONS                             */}
       {/* ========================================================= */}
-      <section id="faq" className="relative z-10 py-16 max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+      <section id="faq" className="content-visibility-section relative z-10 py-16 max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="text-center mb-10">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/35 text-[#FDE047] text-xs font-bold mb-3">
             <HelpCircle className="w-3.5 h-3.5" />
@@ -1538,7 +1507,7 @@ export default function HomePage({ onNavigateToAuth }) {
         </div>
 
         <div className="space-y-3">
-          {faqs.map((faq, idx) => (
+          {FAQS.map((faq, idx) => (
             <div
               key={idx}
               className="rounded-2xl bg-[#0B101D] border border-[#D4AF37]/30 overflow-hidden transition-all"
@@ -1568,7 +1537,7 @@ export default function HomePage({ onNavigateToAuth }) {
       {/* ========================================================= */}
       {/* 9. DIGITAL BRANCH NETWORK & CALL TO ACTION BANNER         */}
       {/* ========================================================= */}
-      <section id="contact" className="relative z-10 py-14 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <section id="contact" className="content-visibility-section relative z-10 py-14 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="rounded-3xl bg-gradient-to-r from-[#12192B] via-[#0E1525] to-[#161F33] border-2 border-[#D4AF37]/50 p-8 sm:p-12 text-white relative overflow-hidden shadow-2xl">
           {/* Responsive Campus Backdrop in CTA Card */}
           <picture className="absolute inset-0 pointer-events-none overflow-hidden block">
@@ -1662,7 +1631,7 @@ export default function HomePage({ onNavigateToAuth }) {
       {/* ========================================================= */}
       {/* 10. ENTERPRISE FOOTER                                     */}
       {/* ========================================================= */}
-      <footer className="relative z-10 border-t border-[#D4AF37]/25 bg-[#04060C] py-10 text-xs text-slate-400">
+      <footer className="content-visibility-section relative z-10 border-t border-[#D4AF37]/25 bg-[#04060C] py-10 text-xs text-slate-400">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-4">
           <div className="flex flex-col sm:flex-row items-center justify-between gap-6">
             <div className="flex items-center gap-3">
