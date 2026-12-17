@@ -202,7 +202,7 @@ export default function AuthPage({ onBackToHome, initialMode = 'signin' }) {
           height="960"
           className="w-full h-full object-cover object-top lg:object-center opacity-80 select-none"
           loading="eager"
-          decoding="sync"
+          decoding="async"
           fetchPriority="high"
         />
       </picture>

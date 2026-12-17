@@ -127,7 +127,7 @@ export default function HomePage({ onNavigateToAuth, onPreloadAuth }) {
           height="960"
           className="w-full h-full object-cover object-top lg:object-center opacity-85 select-none"
           loading="eager"
-          decoding="sync"
+          decoding="async"
           fetchPriority="high"
         />
       </picture>
