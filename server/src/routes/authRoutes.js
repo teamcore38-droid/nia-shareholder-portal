@@ -104,6 +104,11 @@ router.get('/bootstrap-status', async (req, res) => {
       ensureCoreSystemConfig(null, { lean: true }),
       getOrCompute(CACHE_KEYS.BOOTSTRAP_USER_COUNT, 15000, () => User.countDocuments({}))
     ]);
+    if (userCount > 0) {
+      res.set('Cache-Control', 'public, max-age=30, s-maxage=60, stale-while-revalidate=300');
+    } else {
+      res.set('Cache-Control', 'no-store');
+    }
     res.json({
       initialized: userCount > 0,
       userCount,

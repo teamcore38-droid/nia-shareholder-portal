@@ -16,8 +16,7 @@ export default defineConfig({
       output: {
         manualChunks: {
           vendor: ['react', 'react-dom', 'react-dom/client', 'axios'],
-          icons: ['lucide-react'],
-          three: ['three']
+          icons: ['lucide-react']
         }
       }
     }

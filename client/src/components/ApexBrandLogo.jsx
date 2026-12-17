@@ -22,7 +22,7 @@ export function ApexBrandLogo({
         } shrink-0 relative rounded-full p-0.5 bg-gradient-to-tr from-[#9A7B2C] via-[#FDE047] to-[#D4AF37] shadow-[0_0_20px_rgba(212,175,55,0.35)] flex items-center justify-center overflow-hidden`}
       >
         <img
-          src="/nia-logo.png"
+          src="/nia-logo.webp"
           alt="NIA Group of Company - Nexus International Alliance"
           width="64"
           height="64"
@@ -45,7 +45,7 @@ export function ApexBrandLogo({
               ? 'text-xl sm:text-2xl'
               : 'text-base sm:text-lg'
           }`}
-          style={{ fontFamily: "'Cinzel', 'Plus Jakarta Sans', serif" }}
+          style={{ fontFamily: "var(--font-serif-gold)" }}
         >
           NIA
         </div>

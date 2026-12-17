@@ -228,8 +228,11 @@ export default function Layout({
               </button>
             ) : (
               <img
-                src="/nia-logo.png"
+                src="/nia-logo.webp"
                 alt="NIA Crest"
+                width="32"
+                height="32"
+                decoding="async"
                 className="w-8 h-8 rounded-full border border-[#D4AF37] bg-black shrink-0"
               />
             )}
@@ -391,8 +394,11 @@ export default function Layout({
           {/* Left: Company Name & Portal Subtitle */}
           <div className="flex items-center gap-3">
             <img
-              src="/nia-logo.png"
+              src="/nia-logo.webp"
               alt="NIA Group Seal"
+              width="36"
+              height="36"
+              decoding="async"
               className="w-9 h-9 rounded-full border border-[#D4AF37] bg-black"
             />
             <div>

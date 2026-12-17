@@ -74,15 +74,21 @@ function PortalRouter() {
   const wasLoggedInRef = useRef(Boolean(user));
 
   useEffect(() => {
-    // Only preload heavyweight workspace bundles once the user navigates to Sign In.
-    // On the public 3D homepage, defer only lightweight AuthPage until the browser is idle
-    // so initial WebGL boot & FCP have 100% network + main-thread priority.
+    // On direct Sign-In loads, fetch AuthPage immediately and defer heavy workspace chunks
+    // until the browser is idle so AuthPage + campus backdrop get 100% network & CPU priority.
     if (authView === 'auth') {
       loadAuthPage();
-      loadLayout();
-      loadShareholderWorkspace();
-      loadAdminWorkspace();
-      return undefined;
+      const preloadWorkspaces = () => {
+        loadLayout();
+        loadShareholderWorkspace();
+        loadAdminWorkspace();
+      };
+      if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+        const idleId = window.requestIdleCallback(preloadWorkspaces, { timeout: 2500 });
+        return () => window.cancelIdleCallback(idleId);
+      }
+      const timer = setTimeout(preloadWorkspaces, 1500);
+      return () => clearTimeout(timer);
     }
 
     if (user) {

@@ -198,8 +198,11 @@ export default function AuthPage({ onBackToHome, initialMode = 'signin' }) {
         <img
           src="/nia-campus-mobile.webp"
           alt="NIA Corporate Campus"
+          width="540"
+          height="960"
           className="w-full h-full object-cover object-top lg:object-center opacity-80 select-none"
           loading="eager"
+          decoding="sync"
           fetchPriority="high"
         />
       </picture>
@@ -280,7 +283,7 @@ export default function AuthPage({ onBackToHome, initialMode = 'signin' }) {
           </div>
           <h1
             className="text-3xl font-extrabold tracking-tight leading-[1.14] text-white drop-shadow-xs uppercase"
-            style={{ fontFamily: "'Cinzel', 'Plus Jakarta Sans', serif" }}
+            style={{ fontFamily: "var(--font-serif-gold)" }}
           >
             NIA Group
             <br />
@@ -301,7 +304,7 @@ export default function AuthPage({ onBackToHome, initialMode = 'signin' }) {
             </div>
             <h1
               className="text-3xl sm:text-5xl font-extrabold tracking-tight leading-[1.14] text-white drop-shadow-xs uppercase"
-              style={{ fontFamily: "'Cinzel', 'Plus Jakarta Sans', serif" }}
+              style={{ fontFamily: "var(--font-serif-gold)" }}
             >
               NIA Group
               <br />
@@ -382,8 +385,11 @@ export default function AuthPage({ onBackToHome, initialMode = 'signin' }) {
                   </p>
                 </div>
                 <img
-                  src="/nia-logo.png"
+                  src="/nia-logo.webp"
                   alt="NIA Crest"
+                  width="44"
+                  height="44"
+                  decoding="async"
                   className="w-11 h-11 rounded-full border border-[#D4AF37] bg-black shrink-0"
                 />
               </div>

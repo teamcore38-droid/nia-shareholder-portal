@@ -1,16 +1,35 @@
 @import "tailwindcss";
 
+/* Metric-adjusted local font fallbacks to eliminate CLS during async Google Font swap */
+@font-face {
+  font-family: 'Inter Fallback';
+  src: local('Arial');
+  ascent-override: 90.44%;
+  descent-override: 22.52%;
+  line-gap-override: 0%;
+  size-adjust: 107.12%;
+}
+
+@font-face {
+  font-family: 'Cinzel Fallback';
+  src: local('Georgia'), local('Times New Roman');
+  ascent-override: 96%;
+  descent-override: 26%;
+  line-gap-override: 0%;
+  size-adjust: 106%;
+}
+
 @layer base {
   :root {
-    --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-display: 'Plus Jakarta Sans', 'Inter', sans-serif;
-    --font-serif-gold: 'Cinzel', 'Plus Jakarta Sans', serif;
-    --font-mono: 'JetBrains Mono', monospace;
+    --font-sans: 'Inter', 'Inter Fallback', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-display: 'Inter', 'Inter Fallback', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-serif-gold: 'Cinzel', 'Cinzel Fallback', Georgia, serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
   }
 
   body {
     font-family: var(--font-sans);
-    background-color: #F8F7F4;
+    background-color: #060911;
     color: #0F172A;
     overflow-x: clip;
     -webkit-font-smoothing: antialiased;
@@ -53,16 +72,6 @@
 
 .animate-pulse-subtle {
   animation: pulseSubtle 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-}
-
-@keyframes scrollHairline {
-  0% { transform: translateY(-100%); opacity: 0; }
-  35% { opacity: 1; }
-  100% { transform: translateY(200%); opacity: 0; }
-}
-
-.animate-scroll-hairline {
-  animation: scrollHairline 2.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 /* Defer layout & paint of offscreen below-the-fold sections until scrolled near viewport */

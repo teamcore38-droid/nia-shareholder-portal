@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, Suspense, lazy } from 'react';
+import React, { useState } from 'react';
 import {
   ShieldCheck,
   Lock,
@@ -12,7 +12,6 @@ import {
   ChevronDown,
   Building2,
   HelpCircle,
-  Sparkles,
   Download,
   FileCheck2,
   Menu,
@@ -28,36 +27,6 @@ import {
   Share2
 } from 'lucide-react';
 import { ApexBrandLogo } from '../components/ApexBrandLogo';
-import {
-  HERO_CHAPTERS,
-  getStageStyle,
-  applyStageStyleToElement,
-  findTransitionSettleTarget,
-  getActiveChapterIndex
-} from '../utils/kineticMotion';
-
-// Code-split Three.js WebGL 3D engine so hero typography & navbar achieve instant FCP/LCP
-const KineticObsidian3DCanvas = lazy(() => import('../components/KineticObsidian3DCanvas'));
-
-// Lightweight obsidian-gold atmospheric backdrop rendered while Three.js boots asynchronously
-function HeroObsidianBackdrop() {
-  return (
-    <div
-      aria-hidden="true"
-      className="absolute inset-0 pointer-events-none z-0"
-      style={{
-        background:
-          'radial-gradient(circle at 54% 48%, rgba(212, 175, 55, 0.16) 0%, rgba(12, 16, 28, 0.72) 42%, #060911 85%)'
-      }}
-    />
-  );
-}
-
-const CHAPTER_1_INITIAL_STYLE = getStageStyle(0, -0.1, 0.0, 0.16, 0.21);
-const CHAPTER_2_INITIAL_STYLE = getStageStyle(0, 0.39, 0.44, 0.56, 0.61);
-const CHAPTER_3_INITIAL_STYLE = getStageStyle(0, 0.73, 0.78, 0.90, 0.96);
-
-const HERO_SECTORS = ['REAL ESTATE', 'CONSTRUCTION', 'INVESTMENT', 'TRADING', 'CONSULTANCY', 'SERVICES'];
 
 // Hoisted static data arrays (never reallocated on re-render)
 const NIA_DIVISIONS = [
@@ -131,188 +100,46 @@ export default function HomePage({ onNavigateToAuth, onPreloadAuth }) {
   // FAQ open item
   const [openFaq, setOpenFaq] = useState(0);
 
-  // Zero-re-render ref-driven 3D scroll architecture
-  const heroTrackRef = useRef(null);
-  const heroProgressRef = useRef(0);
-  const trackMetricsRef = useRef({ trackTop: 0, totalScrollable: 0 });
-  const chapter1Ref = useRef(null);
-  const chapter2Ref = useRef(null);
-  const chapter3Ref = useRef(null);
-  const scrollCueRef = useRef(null);
-  const progressBarRef = useRef(null);
-  const chapterPipRefs = useRef([]);
-  const isProgrammaticScrollRef = useRef(false);
-
-  const jumpToHeroProgress = (targetProgress) => {
-    const { trackTop, totalScrollable } = trackMetricsRef.current;
-    if (totalScrollable <= 0) return;
-
-    isProgrammaticScrollRef.current = true;
-    window.scrollTo({
-      top: Math.max(0, Math.round(trackTop + totalScrollable * targetProgress)),
-      behavior: 'smooth'
-    });
-    setTimeout(() => {
-      isProgrammaticScrollRef.current = false;
-    }, 950);
-  };
-
-  useEffect(() => {
-    let ticking = false;
-    let rafId = 0;
-    let settleTimeout = null;
-    let isTouchActive = false;
-
-    // Cache hero geometry once on mount & resize -> 0 forced layout reflows during scroll
-    const measureTrackMetrics = () => {
-      const el = heroTrackRef.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
-      trackMetricsRef.current.trackTop = rect.top + window.scrollY;
-      trackMetricsRef.current.totalScrollable = Math.max(0, el.offsetHeight - window.innerHeight);
-    };
-
-    const updateActivePips = (progress) => {
-      const activeIdx = getActiveChapterIndex(progress);
-      for (let i = 0; i < HERO_CHAPTERS.length; i++) {
-        const pip = chapterPipRefs.current[i];
-        if (!pip) continue;
-        const isActive = i === activeIdx;
-        pip.style.transform = isActive ? 'scale(1.35)' : 'scale(1)';
-        pip.style.backgroundColor = isActive ? '#FDE047' : 'rgba(212, 175, 55, 0.35)';
-        pip.style.boxShadow = isActive ? '0 0 12px rgba(253, 224, 71, 0.85)' : 'none';
-      }
-    };
-
-    const updateScrollStages = () => {
-      const { trackTop, totalScrollable } = trackMetricsRef.current;
-      if (totalScrollable > 0) {
-        const scrolled = window.scrollY - trackTop;
-        const progress = Math.max(0, Math.min(1, scrolled / totalScrollable));
-        heroProgressRef.current = progress;
-
-        // 1. Update hero chapter overlays directly via GPU transforms
-        applyStageStyleToElement(chapter1Ref.current, progress, -0.1, 0.0, 0.16, 0.21);
-        applyStageStyleToElement(chapter2Ref.current, progress, 0.39, 0.44, 0.56, 0.61);
-        applyStageStyleToElement(chapter3Ref.current, progress, 0.73, 0.78, 0.90, 0.96);
-
-        // 2. Fade out the bottom "Scroll to Explore" prompt once user begins scrolling
-        if (scrollCueRef.current) {
-          const cueOpacity = Math.max(0, 1 - progress / 0.055);
-          scrollCueRef.current.style.opacity = cueOpacity.toFixed(3);
-          scrollCueRef.current.style.visibility = cueOpacity > 0.01 ? 'visible' : 'hidden';
-        }
-
-        // 3. Update hairline gold progress bar across the top edge
-        if (progressBarRef.current) {
-          progressBarRef.current.style.transform = `scaleX(${progress.toFixed(4)})`;
-          progressBarRef.current.style.opacity = progress > 0.005 && progress < 0.995 ? '1' : '0';
-        }
-
-        // 4. Update right-edge chapter indicator dots
-        updateActivePips(progress);
-      }
-      ticking = false;
-    };
-
-    // Gently nudge out ONLY if scroll stops inside an ambiguous half-faded transition zone
-    const evaluateTransitionSettle = () => {
-      if (isTouchActive || isProgrammaticScrollRef.current) return;
-      const { trackTop, totalScrollable } = trackMetricsRef.current;
-      if (totalScrollable <= 0) return;
-
-      const scrolled = window.scrollY - trackTop;
-      const progress = scrolled / totalScrollable;
-      const target = findTransitionSettleTarget(progress);
-      if (target === null) return;
-
-      const targetScrolled = totalScrollable * target;
-      const deltaY = targetScrolled - scrolled;
-      if (Math.abs(deltaY) > 6) {
-        window.scrollBy({ top: deltaY, behavior: 'smooth' });
-      }
-    };
-
-    const scheduleSettle = () => {
-      clearTimeout(settleTimeout);
-      settleTimeout = setTimeout(evaluateTransitionSettle, 160);
-    };
-
-    const handleScroll = () => {
-      if (!ticking) {
-        ticking = true;
-        rafId = requestAnimationFrame(updateScrollStages);
-      }
-      scheduleSettle();
-    };
-
-    const handleResize = () => {
-      measureTrackMetrics();
-      handleScroll();
-    };
-
-    const onTouchStart = () => {
-      isTouchActive = true;
-      clearTimeout(settleTimeout);
-    };
-    const onTouchEnd = () => {
-      isTouchActive = false;
-      scheduleSettle();
-    };
-
-    let resizeObserver = null;
-    if (typeof ResizeObserver !== 'undefined' && heroTrackRef.current) {
-      resizeObserver = new ResizeObserver(() => {
-        measureTrackMetrics();
-        updateScrollStages();
-      });
-      resizeObserver.observe(heroTrackRef.current);
-    }
-
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    window.addEventListener('resize', handleResize, { passive: true });
-    window.addEventListener('touchstart', onTouchStart, { passive: true });
-    window.addEventListener('touchend', onTouchEnd, { passive: true });
-    window.addEventListener('touchcancel', onTouchEnd, { passive: true });
-
-    measureTrackMetrics();
-    updateScrollStages();
-
-    return () => {
-      cancelAnimationFrame(rafId);
-      clearTimeout(settleTimeout);
-      if (resizeObserver) resizeObserver.disconnect();
-      window.removeEventListener('scroll', handleScroll);
-      window.removeEventListener('resize', handleResize);
-      window.removeEventListener('touchstart', onTouchStart);
-      window.removeEventListener('touchend', onTouchEnd);
-      window.removeEventListener('touchcancel', onTouchEnd);
-    };
-  }, []);
-
   const scrollToSection = (id) => {
     setMobileMenuOpen(false);
-    isProgrammaticScrollRef.current = true;
     const el = document.getElementById(id);
     if (el) {
       el.scrollIntoView({ behavior: 'smooth' });
     }
-    setTimeout(() => {
-      isProgrammaticScrollRef.current = false;
-    }, 950);
   };
 
   const scrollToTop = () => {
     setMobileMenuOpen(false);
-    isProgrammaticScrollRef.current = true;
     window.scrollTo({ top: 0, behavior: 'smooth' });
-    setTimeout(() => {
-      isProgrammaticScrollRef.current = false;
-    }, 950);
   };
 
   return (
     <div className="min-h-screen bg-[#060911] text-white flex flex-col selection:bg-[#D4AF37] selection:text-slate-950 relative overflow-x-clip">
+      {/* ========================================================= */}
+      {/* ARCHITECTURAL NIA CAMPUS HERO BACKDROP (RESPONSIVE WEBP)  */}
+      {/* ========================================================= */}
+      <picture className="absolute top-0 inset-x-0 h-[980px] lg:h-[920px] pointer-events-none z-0 overflow-hidden block">
+        <source media="(min-width: 768px)" srcSet="/nia-campus-desktop.webp" />
+        <img
+          src="/nia-campus-mobile.webp"
+          alt="NIA Corporate Campus Hero Backdrop"
+          width="540"
+          height="960"
+          className="w-full h-full object-cover object-top lg:object-center opacity-85 select-none"
+          loading="eager"
+          decoding="sync"
+          fetchPriority="high"
+        />
+      </picture>
+      {/* Balanced Cinematic Overlays: lets campus architecture & blue sky remain visible while keeping text crisp */}
+      <div
+        aria-hidden="true"
+        className="absolute top-0 inset-x-0 h-[980px] lg:h-[920px] bg-gradient-to-b from-[#060911]/82 via-[#060911]/45 to-[#060911] pointer-events-none z-0"
+      />
+      <div
+        aria-hidden="true"
+        className="hidden lg:block absolute top-0 inset-x-0 h-[920px] bg-gradient-to-r from-[#060911]/88 via-[#060911]/48 to-[#060911]/25 pointer-events-none z-0"
+      />
 
       {/* ========================================================= */}
       {/* 1. TOP NAVIGATION BAR (GLASS OBSIDIAN & BRUSHED GOLD)     */}
@@ -395,15 +222,6 @@ export default function HomePage({ onNavigateToAuth, onPreloadAuth }) {
           </div>
         </div>
 
-        {/* Hairline Scroll Progress Ribbon along Header Bottom */}
-        <div className="h-[2px] w-full bg-transparent overflow-hidden pointer-events-none">
-          <div
-            ref={progressBarRef}
-            className="h-full w-full origin-left bg-gradient-to-r from-[#B8860B] via-[#FDE047] to-[#D4AF37] transition-opacity duration-300"
-            style={{ transform: 'scaleX(0)', opacity: 0, willChange: 'transform, opacity' }}
-          />
-        </div>
-
         {/* Mobile Navigation Dropdown Drawer */}
         {mobileMenuOpen && (
           <div className="lg:hidden bg-[#060911]/95 backdrop-blur-2xl border-b border-[#D4AF37]/30 px-6 py-5 space-y-4 shadow-2xl">
@@ -454,368 +272,175 @@ export default function HomePage({ onNavigateToAuth, onPreloadAuth }) {
       </header>
 
       {/* ========================================================= */}
-      {/* 2. REAL-TIME 3D KINETIC OBSIDIAN HERO TRACK (420vh)       */}
+      {/* 2. HERO SECTION (CORPORATE CAMPUS BACKDROP & PORTAL)      */}
       {/* ========================================================= */}
-      <div ref={heroTrackRef} className="relative h-[420vh] w-full -mt-20">
-        {/* Sticky Full-Viewport 3D Stage */}
-        <div className="sticky top-0 h-screen w-full overflow-hidden flex flex-col justify-center">
-          {/* Live Hardware-Accelerated Three.js 3D Kinetic Obsidian & Gold Sculpture (Code-Split Lazy) */}
-          <Suspense fallback={<HeroObsidianBackdrop />}>
-            <KineticObsidian3DCanvas progressRef={heroProgressRef} />
-          </Suspense>
+      <main className="flex-1 flex flex-col">
+      <section className="relative z-10 pt-8 pb-12 sm:pt-12 sm:pb-16 lg:pt-16 lg:pb-24 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+        <div className="flex flex-col lg:flex-row items-center gap-8 sm:gap-10 lg:gap-14">
+          {/* Left Column: Crisp Typography, CTAs & Trust Badges */}
+          <div className="w-full lg:w-6/12 text-center lg:text-left space-y-3.5 sm:space-y-4 lg:space-y-5">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1 sm:px-4 sm:py-1.5 rounded-full bg-[#060911]/80 border border-[#D4AF37]/55 backdrop-blur-xl text-[10px] sm:text-xs font-semibold text-[#FDE047] tracking-[0.16em] uppercase shadow-[0_8px_24px_rgba(0,0,0,0.65)]">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#FDE047] animate-pulse" />
+              <span>NEXUS INTERNATIONAL ALLIANCE • EST. 2022</span>
+            </div>
 
-          {/* Desktop Right-Edge Minimal Chapter Navigation Rail */}
-          <div className="hidden xl:flex absolute right-6 top-1/2 -translate-y-1/2 z-30 flex-col items-end gap-3 pointer-events-auto">
-            {HERO_CHAPTERS.map((ch, idx) => (
+            <div className="space-y-1 sm:space-y-2">
+              <p className="text-[10px] sm:text-xs lg:text-sm font-extrabold tracking-[0.22em] sm:tracking-[0.26em] uppercase text-[#D4AF37] drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]">
+                — CONNECTING PEOPLE. BUILDING THE FUTURE. —
+              </p>
+              <h1
+                className="text-3xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-white leading-[1.06] drop-shadow-[0_6px_26px_rgba(0,0,0,0.95)]"
+                style={{ fontFamily: "var(--font-serif-gold)" }}
+              >
+                NIA GROUP
+                <br />
+                <span className="bg-gradient-to-r from-[#FFF0A8] via-[#D4AF37] to-[#F59E0B] bg-clip-text text-transparent drop-shadow-[0_2px_18px_rgba(0,0,0,0.92)]">
+                  SHAREHOLDER PORTAL
+                </span>
+              </h1>
+            </div>
+
+            <p className="text-xs sm:text-sm lg:text-base text-slate-100 font-medium leading-relaxed max-w-lg mx-auto lg:mx-0 drop-shadow-[0_2px_12px_rgba(0,0,0,0.95)]">
+              Your secure digital gateway to verified shareholdings, stepped valuations,
+              and institutional corporate governance across Sri Lanka.
+            </p>
+
+            <div className="pt-1 sm:pt-2 flex flex-row items-center justify-center lg:justify-start gap-2.5 sm:gap-3.5">
               <button
-                key={ch.id}
                 type="button"
-                onClick={() => jumpToHeroProgress(ch.targetProgress)}
-                className="group flex items-center gap-2.5 cursor-pointer py-0.5 focus:outline-none"
-                aria-label={`Jump to ${ch.label}`}
+                onMouseEnter={onPreloadAuth}
+                onFocus={onPreloadAuth}
+                onClick={() => onNavigateToAuth('signin')}
+                className="flex-1 sm:flex-none px-4 sm:px-7 py-2.5 sm:py-3.5 rounded-xl bg-gradient-to-r from-[#D4AF37] via-[#E8C864] to-[#FDE047] hover:from-[#FDE047] hover:to-[#D4AF37] text-slate-950 font-extrabold text-xs sm:text-sm shadow-[0_12px_34px_rgba(212,175,55,0.42)] flex items-center justify-center gap-1.5 sm:gap-2 transition-all cursor-pointer hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap"
               >
-                <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#F3E5AB]/0 group-hover:text-[#FDE047] transition-colors">
-                  {ch.label}
-                </span>
-                <span
-                  ref={(el) => {
-                    chapterPipRefs.current[idx] = el;
-                  }}
-                  className="block w-2 h-2 rounded-full transition-all duration-200"
-                  style={{
-                    backgroundColor: idx === 0 ? '#FDE047' : 'rgba(212, 175, 55, 0.35)',
-                    transform: idx === 0 ? 'scale(1.35)' : 'scale(1)',
-                    boxShadow: idx === 0 ? '0 0 12px rgba(253, 224, 71, 0.85)' : 'none'
-                  }}
-                />
+                <span>Access Dashboard</span>
+                <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-950 font-bold shrink-0" />
               </button>
-            ))}
-          </div>
 
-          {/* ========================================================= */}
-          {/* STAGE 1: HERO OVERVIEW & NIA DIGITAL NETWORK              */}
-          {/* ========================================================= */}
-          <div
-            ref={chapter1Ref}
-            data-testid="hero-stage-1"
-            className="absolute inset-0 flex flex-col justify-start lg:justify-center z-10"
-            style={CHAPTER_1_INITIAL_STYLE}
-          >
-            <div className="relative z-10 w-full pt-24 pb-4 sm:pt-24 sm:pb-6 lg:pt-20 lg:pb-8 lg:my-auto">
-              <section className="relative z-10 py-1 sm:py-3 lg:py-8 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                <div className="flex flex-col lg:flex-row items-center gap-4 sm:gap-6 lg:gap-14">
-                  {/* Left Column: Crisp Typography, CTAs & Trust Badges */}
-                  <div className="w-full lg:w-6/12 text-center lg:text-left space-y-2.5 sm:space-y-4 lg:space-y-5">
-                    <div className="inline-flex items-center gap-2 px-3.5 py-1 sm:px-4 sm:py-1.5 rounded-full bg-[#060911]/80 border border-[#D4AF37]/55 backdrop-blur-xl text-[10px] sm:text-xs font-semibold text-[#FDE047] tracking-[0.16em] uppercase shadow-[0_8px_24px_rgba(0,0,0,0.65)]">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#FDE047] animate-pulse" />
-                      <span>NEXUS INTERNATIONAL ALLIANCE • EST. 2022</span>
-                    </div>
+              <button
+                type="button"
+                onClick={() => scrollToSection('official-announcement')}
+                className="flex-1 sm:flex-none px-4 sm:px-6 py-2.5 sm:py-3.5 rounded-xl bg-[#060911]/80 hover:bg-[#0D1322]/90 border border-[#D4AF37]/60 hover:border-[#FDE047] text-white font-bold text-xs sm:text-sm backdrop-blur-xl transition-all cursor-pointer flex items-center justify-center gap-1.5 sm:gap-2 shadow-lg whitespace-nowrap"
+              >
+                <span>Explore Network</span>
+                <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FDE047] shrink-0" />
+              </button>
+            </div>
 
-                    <div className="space-y-1 sm:space-y-2">
-                      <p className="text-[10px] sm:text-xs lg:text-sm font-extrabold tracking-[0.22em] sm:tracking-[0.26em] uppercase text-[#D4AF37] drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]">
-                        — CONNECTING PEOPLE. BUILDING THE FUTURE. —
-                      </p>
-                      <h1
-                        className="text-3xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-white leading-[1.06] drop-shadow-[0_6px_26px_rgba(0,0,0,0.95)]"
-                        style={{ fontFamily: "'Cinzel', 'Plus Jakarta Sans', serif" }}
-                      >
-                        NIA GROUP
-                        <br />
-                        <span className="bg-gradient-to-r from-[#FFF0A8] via-[#D4AF37] to-[#F59E0B] bg-clip-text text-transparent drop-shadow-[0_2px_18px_rgba(0,0,0,0.92)]">
-                          SHAREHOLDER PORTAL
-                        </span>
-                      </h1>
-                    </div>
-
-                    <p className="text-xs sm:text-sm lg:text-base text-slate-200/95 font-medium leading-relaxed max-w-lg mx-auto lg:mx-0 drop-shadow-[0_2px_12px_rgba(0,0,0,0.95)]">
-                      Your secure digital gateway to verified shareholdings, stepped valuations,
-                      and institutional corporate governance across Sri Lanka.
-                    </p>
-
-                    <div className="pt-1 sm:pt-2 flex flex-row items-center justify-center lg:justify-start gap-2.5 sm:gap-3.5">
-                      <button
-                        type="button"
-                        onMouseEnter={onPreloadAuth}
-                        onFocus={onPreloadAuth}
-                        onClick={() => onNavigateToAuth('signin')}
-                        className="flex-1 sm:flex-none px-4 sm:px-7 py-2.5 sm:py-3.5 rounded-xl bg-gradient-to-r from-[#D4AF37] via-[#E8C864] to-[#FDE047] hover:from-[#FDE047] hover:to-[#D4AF37] text-slate-950 font-extrabold text-xs sm:text-sm shadow-[0_12px_34px_rgba(212,175,55,0.42)] flex items-center justify-center gap-1.5 sm:gap-2 transition-all cursor-pointer hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap"
-                      >
-                        <span>Access Dashboard</span>
-                        <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-950 font-bold shrink-0" />
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => scrollToSection('official-announcement')}
-                        className="flex-1 sm:flex-none px-4 sm:px-6 py-2.5 sm:py-3.5 rounded-xl bg-[#060911]/80 hover:bg-[#0D1322]/90 border border-[#D4AF37]/60 hover:border-[#FDE047] text-white font-bold text-xs sm:text-sm backdrop-blur-xl transition-all cursor-pointer flex items-center justify-center gap-1.5 sm:gap-2 shadow-lg whitespace-nowrap"
-                      >
-                        <span>Explore Network</span>
-                        <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FDE047] shrink-0" />
-                      </button>
-                    </div>
-
-                    <div className="pt-0.5 sm:pt-2 inline-flex flex-wrap items-center justify-center lg:justify-start gap-2.5 sm:gap-4 px-3 py-1 sm:px-0 sm:py-0 rounded-full bg-[#060911]/60 sm:bg-transparent backdrop-blur-md sm:backdrop-blur-none text-[11px] sm:text-xs font-semibold text-slate-200">
-                      <span className="inline-flex items-center gap-1.5 text-[#F3E5AB]">
-                        <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FDE047]" />
-                        <span>Secure Access</span>
-                      </span>
-                      <span className="text-[#D4AF37]/40">|</span>
-                      <span className="inline-flex items-center gap-1.5 text-[#F3E5AB]">
-                        <Share2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FDE047]" />
-                        <span>Digital Network</span>
-                      </span>
-                      <span className="text-[#D4AF37]/40 hidden sm:inline">|</span>
-                      <span className="hidden sm:inline-flex items-center gap-1.5 text-[#F3E5AB]">
-                        <BarChart3 className="w-4 h-4 text-[#FDE047]" />
-                        <span>Equity Insights</span>
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Right Column: Translucent Obsidian-Gold "NIA DIGITAL NETWORK" Glass Card */}
-                  <div className="w-full lg:w-6/12 relative">
-                    <div className="relative mx-auto max-w-lg rounded-2xl sm:rounded-3xl bg-[#060911]/75 border border-[#D4AF37]/45 p-3.5 sm:p-6 lg:p-7 shadow-[0_28px_80px_rgba(0,0,0,0.8)] backdrop-blur-xl">
-                      {/* Top Header */}
-                      <div className="flex items-center justify-between pb-3 sm:pb-4 lg:pb-5">
-                        <div className="flex items-center gap-2.5 sm:gap-3">
-                          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/45 flex items-center justify-center text-[#FDE047] shadow-[0_0_18px_rgba(212,175,55,0.28)]">
-                            <Layers className="w-4 h-4 sm:w-5 sm:h-5" />
-                          </div>
-                          <h2
-                            className="text-sm sm:text-lg lg:text-xl font-extrabold text-[#FDE047] tracking-wider uppercase drop-shadow-md"
-                            style={{ fontFamily: "'Cinzel', 'Plus Jakarta Sans', serif" }}
-                          >
-                            NIA DIGITAL NETWORK
-                          </h2>
-                        </div>
-                        <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-[#F3E5AB]/85 px-2.5 py-0.5 sm:py-1 rounded-full bg-[#D4AF37]/10 border border-[#D4AF37]/30">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                          Active
-                        </span>
-                      </div>
-
-                      {/* 2x2 Key Network Metrics (no nested backdrop-blur: parent card already blurs) */}
-                      <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 lg:gap-4">
-                        <div className="relative p-2.5 sm:p-4 lg:p-5 rounded-xl sm:rounded-2xl bg-[#080C16]/85 border border-[#D4AF37]/30 text-center group hover:border-[#FDE047]/70 transition-all shadow-lg overflow-hidden">
-                          <div className="w-6 h-6 sm:w-7 sm:h-7 mx-auto rounded-lg bg-[#D4AF37]/15 flex items-center justify-center text-[#FDE047] mb-1 sm:mb-2">
-                            <MapPin className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                          </div>
-                          <div className="text-xl sm:text-2xl lg:text-3xl font-extrabold text-white font-mono-num">
-                            60
-                          </div>
-                          <div className="text-[10px] sm:text-xs font-semibold text-slate-300 mt-0.5 sm:mt-1">
-                            Digital Locations
-                          </div>
-                          <div className="absolute inset-x-0 bottom-0 h-0.5 bg-gradient-to-r from-transparent via-[#D4AF37]/60 to-transparent" />
-                        </div>
-
-                        <div className="relative p-2.5 sm:p-4 lg:p-5 rounded-xl sm:rounded-2xl bg-[#080C16]/85 border border-[#D4AF37]/30 text-center group hover:border-[#FDE047]/70 transition-all shadow-lg overflow-hidden">
-                          <div className="w-6 h-6 sm:w-7 sm:h-7 mx-auto rounded-lg bg-[#D4AF37]/15 flex items-center justify-center text-[#FDE047] mb-1 sm:mb-2">
-                            <Layers className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                          </div>
-                          <div className="text-xl sm:text-2xl lg:text-3xl font-extrabold text-white font-mono-num">
-                            25
-                          </div>
-                          <div className="text-[10px] sm:text-xs font-semibold text-slate-300 mt-0.5 sm:mt-1">
-                            Districts Covered
-                          </div>
-                          <div className="absolute inset-x-0 bottom-0 h-0.5 bg-gradient-to-r from-transparent via-[#D4AF37]/60 to-transparent" />
-                        </div>
-
-                        <div className="relative p-2.5 sm:p-4 lg:p-5 rounded-xl sm:rounded-2xl bg-[#080C16]/85 border border-[#D4AF37]/30 text-center group hover:border-[#FDE047]/70 transition-all shadow-lg overflow-hidden">
-                          <div className="w-6 h-6 sm:w-7 sm:h-7 mx-auto rounded-lg bg-[#D4AF37]/15 flex items-center justify-center text-[#FDE047] mb-1 sm:mb-2">
-                            <Building2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                          </div>
-                          <div className="text-xl sm:text-2xl lg:text-3xl font-extrabold text-white font-mono-num">
-                            05
-                          </div>
-                          <div className="text-[10px] sm:text-xs font-semibold text-slate-300 mt-0.5 sm:mt-1">
-                            Capital Hubs
-                          </div>
-                          <div className="absolute inset-x-0 bottom-0 h-0.5 bg-gradient-to-r from-transparent via-[#D4AF37]/60 to-transparent" />
-                        </div>
-
-                        <div className="relative p-2.5 sm:p-4 lg:p-5 rounded-xl sm:rounded-2xl bg-[#080C16]/85 border border-[#D4AF37]/30 text-center group hover:border-[#FDE047]/70 transition-all shadow-lg overflow-hidden">
-                          <div className="w-6 h-6 sm:w-7 sm:h-7 mx-auto rounded-lg bg-[#D4AF37]/15 flex items-center justify-center text-[#FDE047] mb-1 sm:mb-2">
-                            <Monitor className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                          </div>
-                          <div className="text-xl sm:text-2xl lg:text-3xl font-extrabold text-white font-mono-num">
-                            100%
-                          </div>
-                          <div className="text-[10px] sm:text-xs font-semibold text-slate-300 mt-0.5 sm:mt-1">
-                            Digital Operations
-                          </div>
-                          <div className="absolute inset-x-0 bottom-0 h-0.5 bg-gradient-to-r from-transparent via-[#D4AF37]/60 to-transparent" />
-                        </div>
-                      </div>
-
-                      {/* Card Footer Badges */}
-                      <div className="mt-3 sm:mt-4 lg:mt-5 pt-2.5 sm:pt-3.5 lg:pt-4 border-t border-[#D4AF37]/25 flex items-center justify-between text-[10px] sm:text-xs text-[#F3E5AB]">
-                        <div className="flex items-center gap-1 sm:gap-1.5">
-                          <Lock className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#FDE047]" />
-                          <span className="font-medium">256-Bit Security</span>
-                        </div>
-                        <div className="flex items-center gap-1 sm:gap-1.5">
-                          <Users className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#FDE047]" />
-                          <span className="font-medium">Dual Control</span>
-                        </div>
-                        <div className="flex items-center gap-1 sm:gap-1.5">
-                          <Zap className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#FDE047]" />
-                          <span className="font-medium">Instant SSO</span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </section>
+            <div className="pt-0.5 sm:pt-2 inline-flex flex-wrap items-center justify-center lg:justify-start gap-2.5 sm:gap-4 px-3 py-1 sm:px-0 sm:py-0 rounded-full bg-[#060911]/65 sm:bg-transparent backdrop-blur-md sm:backdrop-blur-none text-[11px] sm:text-xs font-semibold text-slate-200">
+              <span className="inline-flex items-center gap-1.5 text-[#F3E5AB]">
+                <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FDE047]" />
+                <span>Secure Access</span>
+              </span>
+              <span className="text-[#D4AF37]/40">|</span>
+              <span className="inline-flex items-center gap-1.5 text-[#F3E5AB]">
+                <Share2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FDE047]" />
+                <span>Digital Network</span>
+              </span>
+              <span className="text-[#D4AF37]/40 hidden sm:inline">|</span>
+              <span className="hidden sm:inline-flex items-center gap-1.5 text-[#F3E5AB]">
+                <BarChart3 className="w-4 h-4 text-[#FDE047]" />
+                <span>Equity Insights</span>
+              </span>
             </div>
           </div>
 
-          {/* ========================================================= */}
-          {/* STAGE 2: NATIONWIDE DIGITAL NETWORK & GOVERNANCE PILLARS  */}
-          {/* ========================================================= */}
-          <div
-            ref={chapter2Ref}
-            data-testid="hero-stage-2"
-            className="absolute inset-0 flex flex-col justify-center px-4 sm:px-6 lg:px-8 z-10 pointer-events-none"
-            style={CHAPTER_2_INITIAL_STYLE}
-          >
-            <div className="relative z-10 w-full max-w-6xl mx-auto text-center pt-16 lg:pt-20 my-auto">
-              <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#060911]/80 border border-[#D4AF37]/50 backdrop-blur-xl text-xs font-bold text-[#FDE047] shadow-lg mb-3">
-                <Sparkles className="w-3.5 h-3.5 text-[#FDE047]" />
-                <span className="tracking-wider uppercase">Nationwide Digital Network • 25 Districts</span>
-              </div>
-
-              <h2
-                className="text-2xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-white leading-tight drop-shadow-[0_6px_26px_rgba(0,0,0,0.95)]"
-                style={{ fontFamily: "'Cinzel', 'Plus Jakarta Sans', serif" }}
-              >
-                THE DIGITAL TRANSFORMATION OF <br />
-                <span className="bg-gradient-to-r from-[#FFF0A8] via-[#D4AF37] to-[#F59E0B] bg-clip-text text-transparent">
-                  SHAREHOLDER OPERATIONS
-                </span>
-              </h2>
-
-              <p className="text-xs sm:text-sm lg:text-base text-slate-200 font-medium max-w-2xl mx-auto mt-3 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]">
-                Connecting 60 planned digital branch locations across all 25 administrative districts of Sri Lanka under our unified institutional governance network.
-              </p>
-
-              {/* 3 Obsidian & Gold Frosted Pillar Cards */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-5 max-w-5xl mx-auto mt-5 sm:mt-6">
-                <div className="p-4 sm:p-5 rounded-2xl bg-[#060911]/82 border border-[#D4AF37]/45 backdrop-blur-xl shadow-[0_22px_55px_rgba(0,0,0,0.85)] text-left hover:border-[#FDE047]/80 transition-all">
-                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#D4AF37]/25 to-[#F59E0B]/10 border border-[#D4AF37]/45 flex items-center justify-center text-[#FDE047] mb-2.5">
-                    <Globe className="w-4 h-4" />
+          {/* Right Column: Translucent Obsidian-Gold "NIA DIGITAL NETWORK" Glass Card */}
+          <div className="w-full lg:w-6/12 relative">
+            <div className="relative mx-auto max-w-lg rounded-2xl sm:rounded-3xl bg-[#060911]/82 border border-[#D4AF37]/45 p-4 sm:p-6 lg:p-7 shadow-[0_28px_80px_rgba(0,0,0,0.8)] backdrop-blur-xl">
+              {/* Top Header */}
+              <div className="flex items-center justify-between pb-3 sm:pb-4 lg:pb-5">
+                <div className="flex items-center gap-2.5 sm:gap-3">
+                  <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/45 flex items-center justify-center text-[#FDE047] shadow-[0_0_18px_rgba(212,175,55,0.28)]">
+                    <Layers className="w-4 h-4 sm:w-5 sm:h-5" />
                   </div>
-                  <div className="text-[10px] font-extrabold text-[#D4AF37] uppercase tracking-wider">Islandwide Access</div>
-                  <h3 className="text-sm sm:text-base font-bold text-white mt-0.5">60 Digital Locations</h3>
-                  <p className="text-xs text-slate-200/90 mt-1.5 leading-relaxed">
-                    Islandwide coverage across all 25 districts, with 5 specialized digital hubs in the capital city.
-                  </p>
-                </div>
-
-                <div className="p-4 sm:p-5 rounded-2xl bg-[#060911]/82 border border-[#D4AF37]/45 backdrop-blur-xl shadow-[0_22px_55px_rgba(0,0,0,0.85)] text-left hover:border-[#FDE047]/80 transition-all">
-                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#D4AF37]/25 to-[#F59E0B]/10 border border-[#D4AF37]/45 flex items-center justify-center text-[#FDE047] mb-2.5">
-                    <ShieldCheck className="w-4 h-4" />
-                  </div>
-                  <div className="text-[10px] font-extrabold text-[#D4AF37] uppercase tracking-wider">Dual-Control Security</div>
-                  <h3 className="text-sm sm:text-base font-bold text-white mt-0.5">Maker-Checker Protocol</h3>
-                  <p className="text-xs text-slate-200/90 mt-1.5 leading-relaxed">
-                    Institutional security with 256-bit encryption, role-based governance, and immutable ledger audit logging.
-                  </p>
-                </div>
-
-                <div className="p-4 sm:p-5 rounded-2xl bg-[#060911]/82 border border-[#D4AF37]/45 backdrop-blur-xl shadow-[0_22px_55px_rgba(0,0,0,0.85)] text-left hover:border-[#FDE047]/80 transition-all">
-                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#D4AF37]/25 to-[#F59E0B]/10 border border-[#D4AF37]/45 flex items-center justify-center text-[#FDE047] mb-2.5">
-                    <BarChart3 className="w-4 h-4" />
-                  </div>
-                  <div className="text-[10px] font-extrabold text-[#D4AF37] uppercase tracking-wider">Real-Time Holdings</div>
-                  <h3 className="text-sm sm:text-base font-bold text-white mt-0.5">Verified Equity Ledger</h3>
-                  <p className="text-xs text-slate-200/90 mt-1.5 leading-relaxed">
-                    Instant digital certificate issuance, stepped share valuations, and transparent shareholder communication.
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* ========================================================= */}
-          {/* STAGE 3: 6 DIVERSIFIED SECTORS & GATEWAY ACCESS           */}
-          {/* ========================================================= */}
-          <div
-            ref={chapter3Ref}
-            data-testid="hero-stage-3"
-            className="absolute inset-0 flex flex-col justify-center px-4 sm:px-6 lg:px-8 z-10 pointer-events-none"
-            style={CHAPTER_3_INITIAL_STYLE}
-          >
-            <div className="relative z-10 w-full max-w-5xl mx-auto text-center pt-16 lg:pt-20 my-auto">
-              <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#060911]/80 border border-[#D4AF37]/50 backdrop-blur-xl text-xs font-bold text-[#FDE047] shadow-lg mb-3">
-                <Building2 className="w-3.5 h-3.5 text-[#FDE047]" />
-                <span className="tracking-wider uppercase">Nexus International Alliance • 6 Diversified Sectors</span>
-              </div>
-
-              <h2
-                className="text-2xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-white leading-tight drop-shadow-[0_6px_26px_rgba(0,0,0,0.95)]"
-                style={{ fontFamily: "'Cinzel', 'Plus Jakarta Sans', serif" }}
-              >
-                DRIVING INSTITUTIONAL GROWTH <br />
-                <span className="bg-gradient-to-r from-[#FFF0A8] via-[#D4AF37] to-[#F59E0B] bg-clip-text text-transparent">
-                  FOR ALL SHAREHOLDERS
-                </span>
-              </h2>
-
-              <p className="text-xs sm:text-sm text-slate-200 font-medium max-w-xl mx-auto mt-2.5 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]">
-                Real Estate • Construction • Investment • Trading • Consultancy • Integrated Services
-              </p>
-
-              {/* 6 Sector Chips (Balanced single row on desktop, 3x2 tablet, 2x3 mobile) */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-nowrap items-center justify-center gap-2 max-w-4xl mx-auto mt-5">
-                {HERO_SECTORS.map((sector) => (
-                  <span
-                    key={sector}
-                    className="px-3.5 py-1.5 rounded-xl bg-[#060911]/82 border border-[#D4AF37]/45 text-[#F3E5AB] text-[11px] font-extrabold backdrop-blur-xl shadow-md tracking-wider whitespace-nowrap"
+                  <h2
+                    className="text-sm sm:text-lg lg:text-xl font-extrabold text-[#FDE047] tracking-wider uppercase drop-shadow-md"
+                    style={{ fontFamily: "var(--font-serif-gold)" }}
                   >
-                    {sector}
-                  </span>
-                ))}
+                    NIA DIGITAL NETWORK
+                  </h2>
+                </div>
+                <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-[#F3E5AB]/85 px-2.5 py-0.5 sm:py-1 rounded-full bg-[#D4AF37]/10 border border-[#D4AF37]/30">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                  Active
+                </span>
               </div>
 
-              {/* Direct Action CTAs */}
-              <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-3.5">
-                <button
-                  type="button"
-                  onClick={() => onNavigateToAuth('signin')}
-                  className="w-full sm:w-auto px-7 py-3.5 rounded-xl bg-gradient-to-r from-[#B8860B] via-[#D4AF37] to-[#FDE047] hover:from-[#D4AF37] hover:to-[#F59E0B] text-slate-950 font-extrabold text-xs sm:text-sm shadow-[0_12px_34px_rgba(212,175,55,0.42)] flex items-center justify-center gap-2 transition-all cursor-pointer hover:scale-[1.02] active:scale-[0.98]"
-                >
-                  <span>Enter Shareholder Portal</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => scrollToSection('official-announcement')}
-                  className="w-full sm:w-auto px-6 py-3.5 rounded-xl bg-[#060911]/80 hover:bg-[#111827] border border-[#D4AF37]/50 text-[#F3E5AB] font-bold text-xs sm:text-sm backdrop-blur-xl transition-all cursor-pointer flex items-center justify-center gap-2 shadow-lg"
-                >
-                  <Bell className="w-4 h-4 text-[#FDE047]" />
-                  <span>60 Digital Branches Notice</span>
-                </button>
-              </div>
-            </div>
-          </div>
+              {/* 2x2 Key Network Metrics */}
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 lg:gap-4">
+                <div className="relative p-2.5 sm:p-4 lg:p-5 rounded-xl sm:rounded-2xl bg-[#080C16]/88 border border-[#D4AF37]/30 text-center group hover:border-[#FDE047]/70 transition-all shadow-lg overflow-hidden">
+                  <div className="w-6 h-6 sm:w-7 sm:h-7 mx-auto rounded-lg bg-[#D4AF37]/15 flex items-center justify-center text-[#FDE047] mb-1 sm:mb-2">
+                    <MapPin className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  </div>
+                  <div className="text-xl sm:text-2xl lg:text-3xl font-extrabold text-white font-mono-num">
+                    60
+                  </div>
+                  <div className="text-[10px] sm:text-xs font-semibold text-slate-300 mt-0.5 sm:mt-1">
+                    Digital Locations
+                  </div>
+                  <div className="absolute inset-x-0 bottom-0 h-0.5 bg-gradient-to-r from-transparent via-[#D4AF37]/60 to-transparent" />
+                </div>
 
-          {/* Minimal Scroll Cue at Bottom (desktop only so it never overlaps stacked mobile/tablet cards) */}
-          <div
-            ref={scrollCueRef}
-            className="hidden lg:flex absolute bottom-6 left-1/2 -translate-x-1/2 z-20 flex-col items-center gap-2 pointer-events-none"
-            style={{ opacity: 1, willChange: 'opacity' }}
-          >
-            <span className="text-[10px] font-bold uppercase tracking-[0.26em] text-[#F3E5AB]/75">
-              Scroll to Explore 3D
-            </span>
-            <div className="w-[1px] h-7 bg-[#D4AF37]/25 overflow-hidden relative">
-              <div className="w-full h-3.5 bg-gradient-to-b from-transparent via-[#FDE047] to-transparent animate-scroll-hairline" />
+                <div className="relative p-2.5 sm:p-4 lg:p-5 rounded-xl sm:rounded-2xl bg-[#080C16]/88 border border-[#D4AF37]/30 text-center group hover:border-[#FDE047]/70 transition-all shadow-lg overflow-hidden">
+                  <div className="w-6 h-6 sm:w-7 sm:h-7 mx-auto rounded-lg bg-[#D4AF37]/15 flex items-center justify-center text-[#FDE047] mb-1 sm:mb-2">
+                    <Layers className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  </div>
+                  <div className="text-xl sm:text-2xl lg:text-3xl font-extrabold text-white font-mono-num">
+                    25
+                  </div>
+                  <div className="text-[10px] sm:text-xs font-semibold text-slate-300 mt-0.5 sm:mt-1">
+                    Districts Covered
+                  </div>
+                  <div className="absolute inset-x-0 bottom-0 h-0.5 bg-gradient-to-r from-transparent via-[#D4AF37]/60 to-transparent" />
+                </div>
+
+                <div className="relative p-2.5 sm:p-4 lg:p-5 rounded-xl sm:rounded-2xl bg-[#080C16]/88 border border-[#D4AF37]/30 text-center group hover:border-[#FDE047]/70 transition-all shadow-lg overflow-hidden">
+                  <div className="w-6 h-6 sm:w-7 sm:h-7 mx-auto rounded-lg bg-[#D4AF37]/15 flex items-center justify-center text-[#FDE047] mb-1 sm:mb-2">
+                    <Building2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  </div>
+                  <div className="text-xl sm:text-2xl lg:text-3xl font-extrabold text-white font-mono-num">
+                    05
+                  </div>
+                  <div className="text-[10px] sm:text-xs font-semibold text-slate-300 mt-0.5 sm:mt-1">
+                    Capital Hubs
+                  </div>
+                  <div className="absolute inset-x-0 bottom-0 h-0.5 bg-gradient-to-r from-transparent via-[#D4AF37]/60 to-transparent" />
+                </div>
+
+                <div className="relative p-2.5 sm:p-4 lg:p-5 rounded-xl sm:rounded-2xl bg-[#080C16]/88 border border-[#D4AF37]/30 text-center group hover:border-[#FDE047]/70 transition-all shadow-lg overflow-hidden">
+                  <div className="w-6 h-6 sm:w-7 sm:h-7 mx-auto rounded-lg bg-[#D4AF37]/15 flex items-center justify-center text-[#FDE047] mb-1 sm:mb-2">
+                    <Monitor className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  </div>
+                  <div className="text-xl sm:text-2xl lg:text-3xl font-extrabold text-white font-mono-num">
+                    100%
+                  </div>
+                  <div className="text-[10px] sm:text-xs font-semibold text-slate-300 mt-0.5 sm:mt-1">
+                    Digital Operations
+                  </div>
+                  <div className="absolute inset-x-0 bottom-0 h-0.5 bg-gradient-to-r from-transparent via-[#D4AF37]/60 to-transparent" />
+                </div>
+              </div>
+
+              {/* Card Footer Badges */}
+              <div className="mt-3 sm:mt-4 lg:mt-5 pt-2.5 sm:pt-3.5 lg:pt-4 border-t border-[#D4AF37]/25 flex items-center justify-between text-[10px] sm:text-xs text-[#F3E5AB]">
+                <div className="flex items-center gap-1 sm:gap-1.5">
+                  <Lock className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#FDE047]" />
+                  <span className="font-medium">256-Bit Security</span>
+                </div>
+                <div className="flex items-center gap-1 sm:gap-1.5">
+                  <Users className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#FDE047]" />
+                  <span className="font-medium">Dual Control</span>
+                </div>
+                <div className="flex items-center gap-1 sm:gap-1.5">
+                  <Zap className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#FDE047]" />
+                  <span className="font-medium">Instant SSO</span>
+                </div>
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      </section>
 
       {/* ========================================================= */}
       {/* 3. INSTITUTIONAL METRICS STRIP (GOLD & OBSIDIAN)          */}
@@ -879,7 +504,7 @@ export default function HomePage({ onNavigateToAuth, onPreloadAuth }) {
               </div>
               <h2
                 className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight uppercase"
-                style={{ fontFamily: "'Cinzel', 'Plus Jakarta Sans', serif" }}
+                style={{ fontFamily: "var(--font-serif-gold)" }}
               >
                 60 Digital Branch Locations – Islandwide Coverage
               </h2>
@@ -1033,7 +658,7 @@ export default function HomePage({ onNavigateToAuth, onPreloadAuth }) {
           </div>
           <h2
             className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight uppercase"
-            style={{ fontFamily: "'Cinzel', 'Plus Jakarta Sans', serif" }}
+            style={{ fontFamily: "var(--font-serif-gold)" }}
           >
             NIA Group of Company Pillars
           </h2>
@@ -1048,8 +673,10 @@ export default function HomePage({ onNavigateToAuth, onPreloadAuth }) {
           {/* Left Architectural Building Card (5 Columns) */}
           <div className="lg:col-span-5 rounded-3xl overflow-hidden border-2 border-[#D4AF37]/45 bg-[#0B101E] shadow-2xl flex flex-col justify-between relative min-h-[460px]">
             <img
-              src="/nia-building.jpg"
+              src="/nia-building.webp"
               alt="NIA Group of Company Digital Network"
+              width="540"
+              height="811"
               loading="lazy"
               decoding="async"
               className="absolute inset-0 w-full h-full object-cover object-center opacity-80"
@@ -1061,8 +688,10 @@ export default function HomePage({ onNavigateToAuth, onPreloadAuth }) {
                 60 Digital Locations • 25 Districts
               </span>
               <img
-                src="/nia-logo.png"
+                src="/nia-logo.webp"
                 alt="NIA Group Seal"
+                width="56"
+                height="56"
                 loading="lazy"
                 decoding="async"
                 className="w-14 h-14 rounded-full border-2 border-[#D4AF37] bg-black shadow-lg"
@@ -1075,7 +704,7 @@ export default function HomePage({ onNavigateToAuth, onPreloadAuth }) {
               </div>
               <h3
                 className="text-2xl font-extrabold text-white uppercase"
-                style={{ fontFamily: "'Cinzel', 'Plus Jakarta Sans', serif" }}
+                style={{ fontFamily: "var(--font-serif-gold)" }}
               >
                 Moving Forward – Building a Digital Future Across Sri Lanka
               </h3>
@@ -1106,7 +735,7 @@ export default function HomePage({ onNavigateToAuth, onPreloadAuth }) {
                     </div>
                     <h3
                       className="text-base font-extrabold text-[#FDE047] tracking-wider uppercase"
-                      style={{ fontFamily: "'Cinzel', 'Plus Jakarta Sans', serif" }}
+                      style={{ fontFamily: "var(--font-serif-gold)" }}
                     >
                       {div.title}
                     </h3>
@@ -1135,7 +764,7 @@ export default function HomePage({ onNavigateToAuth, onPreloadAuth }) {
           </div>
           <h2
             className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight"
-            style={{ fontFamily: "'Cinzel', 'Plus Jakarta Sans', serif" }}
+            style={{ fontFamily: "var(--font-serif-gold)" }}
           >
             60 Digital Locations. 25 Districts. One Connected Organization.
           </h2>
@@ -1201,7 +830,7 @@ export default function HomePage({ onNavigateToAuth, onPreloadAuth }) {
           <div className="text-center max-w-2xl mx-auto mb-12">
             <h2
               className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight"
-              style={{ fontFamily: "'Cinzel', 'Plus Jakarta Sans', serif" }}
+              style={{ fontFamily: "var(--font-serif-gold)" }}
             >
               Institutional Registry Capabilities
             </h2>
@@ -1288,7 +917,7 @@ export default function HomePage({ onNavigateToAuth, onPreloadAuth }) {
         <div className="text-center max-w-2xl mx-auto mb-10">
           <h2
             className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight"
-            style={{ fontFamily: "'Cinzel', 'Plus Jakarta Sans', serif" }}
+            style={{ fontFamily: "var(--font-serif-gold)" }}
           >
             Role-Tailored Digital Workspaces
           </h2>
@@ -1500,7 +1129,7 @@ export default function HomePage({ onNavigateToAuth, onPreloadAuth }) {
           </div>
           <h2
             className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight"
-            style={{ fontFamily: "'Cinzel', 'Plus Jakarta Sans', serif" }}
+            style={{ fontFamily: "var(--font-serif-gold)" }}
           >
             Frequently Asked Questions
           </h2>
@@ -1556,7 +1185,7 @@ export default function HomePage({ onNavigateToAuth, onPreloadAuth }) {
               </div>
               <h2
                 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white"
-                style={{ fontFamily: "'Cinzel', 'Plus Jakarta Sans', serif" }}
+                style={{ fontFamily: "var(--font-serif-gold)" }}
               >
                 Moving Forward – Building a Digital Future Across Sri Lanka
               </h2>
@@ -1587,8 +1216,12 @@ export default function HomePage({ onNavigateToAuth, onPreloadAuth }) {
             <div className="lg:col-span-5 p-6 rounded-2xl bg-[#060911]/90 border border-[#D4AF37]/40 space-y-3.5 text-xs">
               <div className="flex items-center gap-3 pb-3 border-b border-[#D4AF37]/25">
                 <img
-                  src="/nia-logo.png"
+                  src="/nia-logo.webp"
                   alt="NIA Group Crest"
+                  width="44"
+                  height="44"
+                  loading="lazy"
+                  decoding="async"
                   className="w-11 h-11 rounded-full border border-[#D4AF37] bg-black"
                 />
                 <div>
@@ -1627,6 +1260,7 @@ export default function HomePage({ onNavigateToAuth, onPreloadAuth }) {
           </div>
         </div>
       </section>
+      </main>
 
       {/* ========================================================= */}
       {/* 10. ENTERPRISE FOOTER                                     */}

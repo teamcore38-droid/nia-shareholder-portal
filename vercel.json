@@ -13,11 +13,20 @@
       ]
     },
     {
-      "source": "/(.*\\.(?:png|jpg|jpeg|webp|svg|ico))",
+      "source": "/(.*\\.(?:png|jpg|jpeg|webp|avif|svg|ico))",
       "headers": [
         {
           "key": "Cache-Control",
-          "value": "public, max-age=86400, stale-while-revalidate=604800"
+          "value": "public, max-age=2592000, stale-while-revalidate=31536000"
+        }
+      ]
+    },
+    {
+      "source": "/robots.txt",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=86400"
         }
       ]
     }
@@ -32,7 +41,7 @@
       "destination": "/api/index.js"
     },
     {
-      "source": "/((?!api/|uploads/).*)",
+      "source": "/((?!api/|uploads/|robots\\.txt).*)",
       "destination": "/index.html"
     }
   ]
